@@ -1,0 +1,45 @@
+name: NEPSE After-Market Floorsheet Auto-Update
+
+on:
+  schedule:
+    # 15:15 NST = 09:30 UTC, 15:45 NST = 10:00 UTC (runs daily; script skips holidays/closed days)
+    - cron: '30 9 * * *'
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-floorsheet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install httpx pandas
+
+      - name: Fetch latest closed NEPSE floorsheet (14-column schema)
+        run: python scripts/cloud_floorsheet_sync.py
+
+      - name: Rebuild static sync JSON & index
+        run: node -e "
+          const fs = require('fs');
+          const sync = require('./floorsheet_sync');
+          const payload = sync.getSyncPayload({ limit: 60 });
+          console.log('Synced dates:', payload.dates.length, 'Latest:', payload.latestDate);
+        "
+
+      - name: Commit updated floorsheet files
+        run: |
+          git config user.name "nepse-auto-bot"
+          git config user.email "nepse-auto-bot@users.noreply.github.com"
+          git add uploads/
+          git diff --staged --quiet || git commit -m "chore: auto-update NEPSE floorsheet $(date -u +%Y-%m-%d)"
+          git push

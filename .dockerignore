@@ -1,0 +1,17 @@
+node_modules
+.git
+.github
+*.log
+.env
+uploads/floorsheet_*.tsv
+uploads/sync/raw_*.json
+uploads/sync/telegram_bot_config.json
+uploads/sync/.auto_update.lock
+check_*.js
+test_*.js
+verify_*.js
+apply_*.js
+trace_*.js
+floorsheet_viewer.html
+nepse_fixed_build
+floorsheet-viewer-skills-update

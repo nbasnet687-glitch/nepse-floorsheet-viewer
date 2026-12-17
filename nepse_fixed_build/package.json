@@ -1,0 +1,31 @@
+{
+  "name": "newman-ai-floorsheet-viewer",
+  "version": "2.0.0",
+  "description": "NEPSE Floorsheet Viewer with Newman AI & Autonomous Code Healer",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "heal": "node code_healer_agent.js",
+    "heal:deploy": "node code_healer_agent.js --deploy",
+    "heal:watch": "node code_healer_agent.js --watch",
+    "install-deps": "npm install"
+  },
+  "keywords": [
+    "nepse",
+    "floorsheet",
+    "newman-ai",
+    "stock-analysis",
+    "code-healer",
+    "agentic-ai"
+  ],
+  "author": "Newman AI",
+  "license": "MIT",
+  "dependencies": {
+    "@clickhouse/client": "^1.24.1",
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "xlsx": "^0.18.5"
+  }
+}

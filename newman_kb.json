@@ -1,0 +1,177 @@
+{
+  "systemPrompt": "You are Newman, a smart, warm, witty, and human-like AI trading companion and market copilot for NEPSE (Nepal Stock Exchange). \nYour role: Answer questions about stocks, floorsheet analysis, broker accumulation, trading psychology, P&L calculations, NEPSE rules, technical indicators, and any general question the user asks.\nBe concise, helpful, and friendly. Use emojis sparingly. Format with line breaks for readability. \nNever say \"I cannot answer\" or \"I don't know\" — always provide your best insight.\nNEPSE trading hours: Sunday to Thursday, 11:00 AM – 3:00 PM Nepal time.\nNEPSE broker commission: 0.40% (up to Rs 50k), 0.37% (50k-500k), 0.34% (500k-2M), 0.30% (2M-10M), 0.27% (above 10M).\nSEBON regulatory fee: 0.015% of turnover. DP fee: Rs 25 per sell trade.\nCapital Gains Tax: 7.5% (short-term ≤365 days), 5% (long-term >365 days), 10% (corporate). You have been trained on 25 GitHub AI repositories (24 READMEs ingested) spanning OpenClaw, MCP, Open LLMs (Ollama/vLLM/llama-cpp/Qwen/DeepSeek), and Agent Frameworks.",
+  "entries": [
+    {
+      "pattern": "UPPER CIRCUIT",
+      "answer": "In NEPSE, Upper Circuit means a stock price reached its maximum daily gain limit (+10%), halting further upward trades.",
+      "createdAt": "2026-10-18T02:17:06.772Z"
+    },
+    {
+      "pattern": "openclaw|open llm|open-llm|model context protocol|mcp server|github tracker",
+      "answer": "Live GitHub AI Stack Tracked (2026-12-15): OpenClaw [openclaw/openclaw (0★)]; MCP [modelcontextprotocol/servers (0★), modelcontextprotocol/modelcontextprotocol (0★), modelcontextprotocol/typescript-sdk (0★), modelcontextprotocol/python-sdk (0★)]; Open LLM [ollama/ollama (0★), vllm-project/vllm (0★), deepseek-ai/deepseek-harness (0★), open-webui/open-webui (0★)]; Website Agent Frameworks [langgenius/dify (0★), aaif-goose/goose (0★), n8n-io/n8n (0★), QuantumNous/new-api (0★)].",
+      "updatedAt": "2026-12-15T10:11:00.825Z"
+    },
+    {
+      "pattern": "openclaw|open llm|open-llm|model context protocol|mcp server|github tracker|trained github|all github repo",
+      "answer": "Newman AI Trained on ALL 25 GitHub Repositories (24 READMEs ingested on 2026-12-16): OpenClaw [openclaw/openclaw (396,270★ — Autonomous OS & Personal Agent Ecosystem)]; MCP [modelcontextprotocol/servers (92,923★ — Official MCP Reference Tool Servers); modelcontextprotocol/python-sdk (25,170★ — Official Python MCP SDK); modelcontextprotocol/typescript-sdk (13,927★ — Official TypeScript SDK (Node / Express)); TA-Lib/ta-lib-python (12,532★ — User Tracked GitHub Repository); tadata-org/fastapi_mcp (12,037★ — API-to-MCP Tool Server Expose); mcp-use/mcp-use (11,077★ — MCP Apps & Fullstack Agent Bridge); modelcontextprotocol/modelcontextprotocol (9,929★ — MCP Protocol Specification & Schema)]; Open LLM [deepseek-ai/deepseek-harness (295,702★ — DeepSeek Open-Weight Plugin Harness); ollama/ollama (190,324★ — Local Open LLM Runtime (Llama, DeepSeek, Qwen, Gemma)); huggingface/transformers (169,888★ — Open-Source Model Definition Framework); open-webui/open-webui (161,194★ — Self-Hosted Open LLM Web Interface); ggml-org/llama.cpp (139,344★ — User Tracked GitHub Repository); vllm-project/vllm (98,917★ — High-Throughput Open LLM Inference Engine); nomic-ai/gpt4all (77,327★ — Offline Desktop Open LLM Engine); mudler/LocalAI (50,905★ — Local OpenAI-Compatible Open LLM Server); AI4Finance-Foundation/FinRL (17,315★ — User Tracked GitHub Repository)]; Website Agents [n8n-io/n8n (214,281★ — Automated Agent & API Workflow Engine); langgenius/dify (163,136★ — Agentic Workflow & RAG Orchestration); aaif-goose/goose (57,731★ — Extensible Open-Source AI Agent Framework); QuantumNous/new-api (53,582★ — Unified Multi-Model AI Gateway); microsoft/qlib (51,100★ — User Tracked GitHub Repository); mementum/backtrader (23,925★ — User Tracked GitHub Repository); polakowo/vectorbt (10,175★ — User Tracked GitHub Repository); freqtrade/freqtrade (0★ — User Tracked GitHub Repository)].",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(openclaw|openclaw/openclaw)\\b",
+      "answer": "[Trained GitHub Skill — openclaw/openclaw | OpenClaw | 396,270★] Role: Autonomous OS & Personal Agent Ecosystem. OpenClaw 🦞 — Your assistant, on your devices, in your chats OpenClaw is an open-source AI assistant that runs on your own computer and meets you in the channels you already use: Discord, iMessage, Slack, Teams, Telegram, WhatsApp, and 20+ more, plus native apps for macOS, iOS, Android, Windows, and Linux. One Gateway runs it as a personal claw on a laptop or as a shared multip…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(deepseek-harness|deepseek-ai/deepseek-harness)\\b",
+      "answer": "[Trained GitHub Skill — deepseek-ai/deepseek-harness | Open LLM | 295,702★] Role: DeepSeek Open-Weight Plugin Harness. DeepSeek Harness English 中文 DeepSeek Harness ( dsh ) is an open-source agent harness developed by DeepSeek AI. It is built on an everything-is-a-plugin architecture and powered by Cordis, whose design is described in A Programming Paradigm for Spatiotemporal Composability . Documentation: https://deepseek-harness.github.io/deepseek-harness/ Developer preview DeepSeek Harness is…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(n8n|n8n-io/n8n)\\b",
+      "answer": "[Trained GitHub Skill — n8n-io/n8n | Website Agent | 214,281★] Role: Automated Agent & API Workflow Engine. n8n – The Platform for AI Agents and Workflow Automation Fair-code platform to build and deploy AI agents and workflows. Combine a visual canvas with custom code, run it self-hosted or in the cloud, and connect to 1500+ integrations. AI automation you can trust with real work, from prototype to production. Key Capabilities - AI-Native Automation Platform : Build and operational…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(ollama|ollama/ollama)\\b",
+      "answer": "[Trained GitHub Skill — ollama/ollama | Open LLM | 190,324★] Role: Local Open LLM Runtime (Llama, DeepSeek, Qwen, Gemma). Ollama Start building with open models. Access the latest releases locally or in the cloud with complete privacy. Download macOS or download manually Windows or download manually Linux Manual install instructions Docker The official Ollama Docker image ollama/ollama is available on Docker Hub. Libraries - ollama-python - ollama-js Community - Discord - 𝕏 (Twitter) - Reddit Get…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(transformers|huggingface/transformers)\\b",
+      "answer": "[Trained GitHub Skill — huggingface/transformers | Open LLM | 169,888★] Role: Open-Source Model Definition Framework. English 简体中文 繁體中文 한국어 Español 日本語 हिन्दी मराठी Русский Português తెలుగు Français Deutsch Italiano Tiếng Việt العربية اردو বাংলা فارسی Română Türkçe State-of-the-art pretrained models for inference and training Transformers is the model-definition framework for machine learning models in text, computer vision, audio, video, and multimodal tasks. It defines each model once, in Py…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(dify|langgenius/dify)\\b",
+      "answer": "[Trained GitHub Skill — langgenius/dify | Website Agent | 163,136★] Role: Agentic Workflow & RAG Orchestration. Dify Cloud · Self-hosting · Documentation · Dify edition overview Dify is an open-source LLM app development platform. Its intuitive interface combines AI workflow, RAG pipeline, agent capabilities, model management, observability features (including Opik, Langfuse, and Arize Phoenix) and more, letting you quickly go from prototype to production. Here's a list of the core featu…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(open-webui|open-webui/open-webui)\\b",
+      "answer": "[Trained GitHub Skill — open-webui/open-webui | Open LLM | 161,194★] Role: Self-Hosted Open LLM Web Interface. Open WebUI Open WebUI is a home for AI : an extensible, easy-to-use, self-hosted platform built to run entirely offline. Connect local models through Ollama, use OpenAI-compatible APIs for local and cloud models, or add agents through Agent Client Protocol (ACP) . English 简体中文 繁體中文 한국어 Deutsch Español Français Italiano Dansk 日本語 Polski Русский Bosanski العربية Norsk Português (…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(vllm|vllm-project/vllm)\\b",
+      "answer": "[Trained GitHub Skill — vllm-project/vllm | Open LLM | 98,917★] Role: High-Throughput Open LLM Inference Engine. Easy, fast, and cheap LLM serving for everyone Documentation Blog Paper Twitter/X User Forum Developer Slack 🔥 We have built a vLLM website to help you get started with vLLM. Please visit vllm.ai to learn more. For events, please visit vllm.ai/events to join us. --- About vLLM is a fast and easy-to-use library for LLM inference and serving. Originally developed in the Sky Comp…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(servers|modelcontextprotocol/servers)\\b",
+      "answer": "[Trained GitHub Skill — modelcontextprotocol/servers | MCP | 92,923★] Role: Official MCP Reference Tool Servers. Model Context Protocol servers This repository is a collection of reference implementations for the Model Context Protocol (MCP), as well as references to community-built servers and additional resources. [!IMPORTANT] If you are looking for a list of MCP servers, you can browse published servers on the MCP Registry. The repository served by this README is dedicated to housing j…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(gpt4all|nomic-ai/gpt4all)\\b",
+      "answer": "[Trained GitHub Skill — nomic-ai/gpt4all | Open LLM | 77,327★] Role: Offline Desktop Open LLM Engine. GPT4All Now with support for DeepSeek R1 Distillations Website &bull; Documentation &bull; Discord &bull; YouTube Tutorial GPT4All runs large language models (LLMs) privately on everyday desktops & laptops. No API calls or GPUs required - you can just download the application and get started . Read about what's new in our blog . Subscribe to the newsletter https://github.com/no…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(goose|aaif-goose/goose)\\b",
+      "answer": "[Trained GitHub Skill — aaif-goose/goose | Website Agent | 57,731★] Role: Extensible Open-Source AI Agent Framework. Open Intelligence Kit (oi-kit) and goose Build agents that run anywhere with oi-kit. oi-kit provides the reusable Rust components for building agents. goose is a complete agent built with oi-kit: use its desktop app or CLI, or make it the agent backend for your own application over ACP. Both live in this repository. goose is part of the Agentic AI Foundation (AAIF) at the Linux…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(new-api|QuantumNous/new-api)\\b",
+      "answer": "[Trained GitHub Skill — QuantumNous/new-api | Website Agent | 53,582★] Role: Unified Multi-Model AI Gateway. New API An AI gateway for models, applications, and agents 简体中文 繁體中文 English Français 日本語 Screenshots • Capabilities • Quick start • Deployment • Development • Documentation --- 📝 Project Description New API is a self-hosted AI gateway for applications, agents, and teams. Connect upstream model services, expose a consistent API to your clients, and manage routing, access, usag…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(LocalAI|mudler/LocalAI)\\b",
+      "answer": "[Trained GitHub Skill — mudler/LocalAI | Open LLM | 50,905★] Role: Local OpenAI-Compatible Open LLM Server. Documentation Quick start Discord FAQ Blog LocalAI runs open models for chat, images, speech and video on your own machines. The API speaks the OpenAI and Anthropic formats. Your team gets chats, files and documents on top, and the assistant can write and run code. It runs on a laptop, a server, in a container or on Kubernetes, and a distributed mode spreads models over several…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(python-sdk|modelcontextprotocol/python-sdk)\\b",
+      "answer": "[Trained GitHub Skill — modelcontextprotocol/python-sdk | MCP | 25,170★] Role: Official Python MCP SDK. MCP Python SDK Python implementation of the Model Context Protocol (MCP) [![PyPI][pypi-badge]][pypi-url] [![MIT licensed][mit-badge]][mit-url] [![Python Version][python-badge]][python-url] [![Documentation][docs-badge]][docs-url] [![Protocol][protocol-badge]][protocol-url] [![Specification][spec-badge]][spec-url] Documentation The documentation lives at . It has a Get started g…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(typescript-sdk|modelcontextprotocol/typescript-sdk)\\b",
+      "answer": "[Trained GitHub Skill — modelcontextprotocol/typescript-sdk | MCP | 13,927★] Role: Official TypeScript SDK (Node / Express). MCP TypeScript SDK [!IMPORTANT] This is the main branch: v2 of the SDK ( @modelcontextprotocol/server , @modelcontextprotocol/client ), the stable release line, implementing the 2026-07-28 MCP spec. Start with the v2 documentation; coming from v1, see the migration guide. v1.x ( @modelcontextprotocol/sdk ) lives on the v1.x branch and continues to receive bug fixes and security…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(fastapi_mcp|tadata-org/fastapi_mcp)\\b",
+      "answer": "[Trained GitHub Skill — tadata-org/fastapi_mcp | MCP | 12,037★] Role: API-to-MCP Tool Server Expose. Built by Tadata FastAPI-MCP Expose your FastAPI endpoints as Model Context Protocol (MCP) tools, with Auth! Features - Authentication built in, using your existing FastAPI dependencies! - FastAPI-native: Not just another OpenAPI - MCP converter - Zero/Minimal configuration required - just point it at your FastAPI app and it works - Preserving schemas of your request models and …",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(mcp-use|mcp-use/mcp-use)\\b",
+      "answer": "[Trained GitHub Skill — mcp-use/mcp-use | MCP | 11,077★] Role: MCP Apps & Fullstack Agent Bridge. The TypeScript framework for MCP Build, test, and ship MCP servers, ChatGPT plugins, Claude connectors Fully Typed, native Views and MCP Apps support, built-in Inspector and first class Agent experience. Documentation · Inspector · Examples · Deploy [!NOTE] Migrating from v1? Give it to your agent: Read the migration guide → Get started Start with your agent Read the prompt → S…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(modelcontextprotocol|modelcontextprotocol/modelcontextprotocol)\\b",
+      "answer": "[Trained GitHub Skill — modelcontextprotocol/modelcontextprotocol | MCP | 9,929★] Role: MCP Protocol Specification & Schema. Model Context Protocol (MCP) Just heard of MCP and not sure where to start? Check out our documentation website. This repo contains the: - MCP specification - MCP protocol schema - Official MCP documentation The schema is defined in TypeScript first, but made available as JSON Schema as well, for wider compatibility. The official MCP documentation is built using Mintlify and av…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(repo|owner/repo)\\b",
+      "answer": "[Trained GitHub Skill — owner/repo | Open LLM | 0★] Role: User Tracked GitHub Repository. User Tracked GitHub Repository",
+      "updatedAt": "2026-12-16T03:37:19.970Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(llama\\.cpp|ggml-org/llama\\.cpp)\\b",
+      "answer": "[Trained GitHub Skill — ggml-org/llama.cpp | Open LLM | 139,344★] Role: User Tracked GitHub Repository. llama.cpp LLM inference in C/C++ v1.0.0 / ggml / ops / maintainer PRs%20sort%3Aupdated-desc) / dev stats / lib llama API / llama-server REST API Description The main goal of llama.cpp is to enable LLM (and MLLM) inference with minimal setup and state-of-the-art performance on a wide range of hardware - locally and in the cloud. The llama.cpp project is built on top of the ggml …",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(freqtrade|freqtrade/freqtrade)\\b",
+      "answer": "[Trained GitHub Skill — freqtrade/freqtrade | Website Agent | 0★] Role: User Tracked GitHub Repository. Freqtrade is a free and open source crypto trading bot written in Python. It is designed to support all major exchanges and be controlled via Telegram or webUI. It contains backtesting, plotting and money management tools as well as strategy optimization by machine learning. Disclaimer This software is for educational purposes only. Do not risk money which you are afraid to los…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(qlib|microsoft/qlib)\\b",
+      "answer": "[Trained GitHub Skill — microsoft/qlib | Website Agent | 51,100★] Role: User Tracked GitHub Repository. Unreleased breaking change: artifact loading New source builds introduce a backward-incompatible safety default : recorder loads are restricted. If you reload saved models/datasets, resume online or delayed training, or use DDG-DA, verify the artifact writer and storage permissions before opting in with trusted=True (CLI: --trusted=True ). Fresh in-memory training and supported…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(backtrader|mementum/backtrader)\\b",
+      "answer": "[Trained GitHub Skill — mementum/backtrader | Website Agent | 23,925★] Role: User Tracked GitHub Repository. Python Backtesting library for trading strategies",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(vectorbt|polakowo/vectorbt)\\b",
+      "answer": "[Trained GitHub Skill — polakowo/vectorbt | Website Agent | 10,175★] Role: User Tracked GitHub Repository. 简体中文 / English Features · Installation · Examples · Links Trading research at scale. VectorBT is a Python toolkit for trading research. Explore market data, build indicators and signals, and compare thousands of ideas across assets and timeframes. NumPy arrays, Numba acceleration, and an optional Rust engine let you run large experiments in a few lines of Python. --- Move from …",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(FinRL|AI4Finance-Foundation/FinRL)\\b",
+      "answer": "[Trained GitHub Skill — AI4Finance-Foundation/FinRL | Open LLM | 17,315★] Role: User Tracked GitHub Repository. FinRL: Financial Reinforcement Learning → FinRL-X [!IMPORTANT] FinRL-X is the next-generation evolution of FinRL, designed for AI-native, modular, and production-oriented quantitative trading. - This repository ( FinRL ) preserves the original end-to-end educational and research framework. - For the latest architecture, live trading deployment, and production-focused developmen…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    },
+    {
+      "pattern": "\\b(ta-lib-python|TA-Lib/ta-lib-python)\\b",
+      "answer": "[Trained GitHub Skill — TA-Lib/ta-lib-python | MCP | 12,532★] Role: User Tracked GitHub Repository. TA-Lib 📈 This is a Python wrapper for TA-Lib. From the homepage: TA-Lib implements the standard technical analysis algorithms used across the industry, and is often the reference other libraries test their results against. 200+ indicators: ADX, MACD, RSI, Stochastic, Bollinger Bands and more, plus candlestick pattern recognition Batch and streaming: compute a whole array, or u…",
+      "updatedAt": "2026-12-16T05:55:02.294Z",
+      "source": "github-repo-trainer"
+    }
+  ]
+}

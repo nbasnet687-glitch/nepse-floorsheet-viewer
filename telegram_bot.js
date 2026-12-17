@@ -1,0 +1,1061 @@
+/**
+ * NEPSE Floorsheet & Market Data Telegram Bot (Pro Interactive Edition)
+ * --------------------------------------------------------------------
+ * Zero external dependencies (uses Node.js built-in fetch).
+ * Features:
+ *   - Native Telegram `/` command menu (`setMyCommands`)
+ *   - Persistent tap-button Reply Keyboard (no typing needed on mobile)
+ *   - Inline Quick-Action Buttons (`callback_query`) under every stock/market message
+ *   - Direct ticker lookup: just type `NABIL` or `CIT` to get instant floorsheet + buttons
+ *   - Accurate cross-checked metrics: exact % change, VWAP, Top-3 Broker Flow,
+ *     Market Regime & Position-Sizing Multiplier, Warren Buffett + Jim Simons + Wall St Plans
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bot_config.json');
+
+const MAIN_REPLY_KEYBOARD = {
+  keyboard: [
+    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🔄 Update Data' }],
+    [{ text: '🎯 Scan Picks' }, { text: '⭐ Watchlist' }, { text: '🏛️ Regime' }],
+    [{ text: '📊 Chart NABIL' }, { text: '🧮 Plan NABIL' }, { text: '❓ Help' }]
+  ],
+  resize_keyboard: true,
+  is_persistent: true
+};
+
+const BOT_COMMANDS = [
+  { command: 'start',     description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'chart',     description: 'Visual Stock Chart + SMA20 & Entry/Exit (/chart NABIL)' },
+  { command: 'sector',    description: 'Visual NEPSE Sector Rotation & Money Flow chart' },
+  { command: 'update',    description: 'Download latest NEPSE floorsheet & refresh all charts' },
+  { command: 'market',    description: 'Accurate NEPSE market breadth, turnover & top movers' },
+  { command: 'regime',    description: 'Pro Trader Regime, Sizing Multiplier & A+ Setups' },
+  { command: 'stock',     description: 'Floorsheet LTP, VWAP, OHLC & Broker Flow (/stock NABIL)' },
+  { command: 'plan',      description: 'Buffett + Jim Simons + Wall St Entry/Exit (/plan NABIL)' },
+  { command: 'candle',    description: 'Candle & Volume Forecast (/candle NABIL)' },
+  { command: 'scan',      description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
+  { command: 'watchlist', description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
+  { command: 'news',      description: 'Latest stock news & sentiment (/news NABIL)' },
+  { command: 'ai',        description: 'Ask Newman AI Copilot with Open LLM + MCP' },
+  { command: 'status',    description: 'NEPSE clock, synced sessions & Ollama status' }
+];
+
+function createTelegramBotService(deps = {}) {
+  const configFile = deps.configFile || DEFAULT_CONFIG_FILE;
+  const apiBase = deps.apiBase || `http://127.0.0.1:${deps.port || 3000}`;
+
+  const state = {
+    running: false,
+    botUsername: null,
+    botFirstName: null,
+    offset: 0,
+    lastError: null,
+    lastPollAt: null,
+    lastCommandAt: null,
+    lastPushAt: null,
+    commandsHandled: 0,
+    abortCtrl: null
+  };
+
+  function loadConfig() {
+    const hasEnvToken = !!String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    let cfg = {
+      token: process.env.TELEGRAM_BOT_TOKEN || '',
+      chatId: process.env.TELEGRAM_CHAT_ID || '',
+      enabled: hasEnvToken,
+      autoPushAfterMarket: true,
+      watchlist: ['NABIL', 'CIT', 'SHIVM', 'HDL', 'NICA', 'HRL']
+    };
+    try {
+      if (fs.existsSync(configFile)) {
+        const saved = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+        cfg = Object.assign(cfg, saved || {});
+      }
+    } catch (e) {}
+    if (!cfg.token && process.env.TELEGRAM_BOT_TOKEN) cfg.token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!cfg.chatId && process.env.TELEGRAM_CHAT_ID) cfg.chatId = process.env.TELEGRAM_CHAT_ID;
+    if (process.env.TELEGRAM_DISABLE_POLL === '1') cfg.enabled = false;
+    if (!Array.isArray(cfg.watchlist) || !cfg.watchlist.length) {
+      cfg.watchlist = ['NABIL', 'CIT', 'SHIVM', 'HDL', 'NICA', 'HRL'];
+    }
+    return cfg;
+  }
+
+  function saveConfig(patch) {
+    const cur = loadConfig();
+    const next = Object.assign({}, cur, patch || {});
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    fs.writeFileSync(configFile, JSON.stringify(next, null, 2), 'utf8');
+    return next;
+  }
+
+  async function tgApi(method, payload = {}, tokenOverride = '', timeoutMs = 15000) {
+    const token = (tokenOverride || loadConfig().token || '').trim();
+    if (!token) throw new Error('Telegram bot token not configured');
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.description || `Telegram HTTP ${r.status}`);
+      return j.result;
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  async function sendMessage(chatId, text, extra = {}) {
+    const target = String(chatId || loadConfig().chatId || '').trim();
+    if (!target) throw new Error('No Telegram chat_id configured. Send /start to your bot first.');
+    const str = String(text || '');
+    const chunks = [];
+    for (let i = 0; i < str.length; i += 3800) chunks.push(str.slice(i, i + 3800));
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const part = chunks[idx];
+      const isLast = idx === chunks.length - 1;
+      const body = Object.assign({
+        chat_id: target,
+        text: part,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true
+      }, isLast ? extra : {});
+      try {
+        await tgApi('sendMessage', body);
+      } catch (e) {
+        const plain = Object.assign({}, body, { text: part.replace(/<[^>]+>/g, '') });
+        delete plain.parse_mode;
+        await tgApi('sendMessage', plain);
+      }
+    }
+    return true;
+  }
+
+  async function renderQuickChartPng(chartConfig, width = 960, height = 540, version = '3') {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const r = await fetch('https://quickchart.io/chart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version,
+          width,
+          height,
+          backgroundColor: '#0b1120',
+          format: 'png',
+          devicePixelRatio: 2,
+          chart: chartConfig
+        }),
+        signal: ctrl.signal
+      });
+      if (!r.ok) throw new Error(`QuickChart HTTP ${r.status}`);
+      const ab = await r.arrayBuffer();
+      const buf = Buffer.from(ab);
+      if (buf.length < 100) throw new Error('QuickChart returned empty image');
+      return buf;
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  async function sendPhoto(chatId, pngBuffer, filename, caption = '', extra = {}) {
+    const cfg = loadConfig();
+    const token = (cfg.token || '').trim();
+    const target = String(chatId || cfg.chatId || '').trim();
+    if (!token) throw new Error('Telegram bot token not configured');
+    if (!target) throw new Error('No Telegram chat_id configured. Send /start to your bot first.');
+
+    const cap = String(caption || '').slice(0, 990);
+    const buildForm = (htmlMode) => {
+      const fd = new FormData();
+      fd.append('chat_id', target);
+      fd.append('photo', new Blob([pngBuffer], { type: 'image/png' }), filename || 'chart.png');
+      if (cap) fd.append('caption', htmlMode ? cap : cap.replace(/<[^>]+>/g, ''));
+      if (htmlMode && cap) fd.append('parse_mode', 'HTML');
+      if (extra && extra.reply_markup) fd.append('reply_markup', JSON.stringify(extra.reply_markup));
+      return fd;
+    };
+
+    const postForm = async (htmlMode) => {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        const r = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+          method: 'POST',
+          body: buildForm(htmlMode),
+          signal: ctrl.signal
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.description || `Telegram sendPhoto HTTP ${r.status}`);
+        return j.result;
+      } finally {
+        clearTimeout(tid);
+      }
+    };
+
+    try {
+      return await postForm(true);
+    } catch (e) {
+      return await postForm(false);
+    }
+  }
+
+  async function localJson(pathname, opts = {}, timeoutMs = 45000) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(apiBase + pathname, Object.assign({ signal: ctrl.signal }, opts));
+      return await r.json();
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+  function stockInlineButtons(sym) {
+    const s = String(sym || 'NABIL').toUpperCase();
+    return {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: `📊 Chart ${s}`, callback_data: `chart:${s}` },
+            { text: `🧮 Plan ${s}`, callback_data: `plan:${s}` },
+            { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` }
+          ],
+          [
+            { text: `📰 News ${s}`, callback_data: `news:${s}` },
+            { text: `📈 Refresh ${s}`, callback_data: `stock:${s}` },
+            { text: `🧠 AI ${s}`, callback_data: `ai:Should I buy ${s} today?` }
+          ]
+        ]
+      }
+    };
+  }
+
+  function calcAccuratePct(d) {
+    if (d.pct != null && Number(d.pct) !== 0) return r2(d.pct);
+    const base = Number(d.prevClose || d.open || 0);
+    const ltp = Number(d.ltp || 0);
+    if (base > 0 && ltp > 0) return r2(((ltp - base) / base) * 100);
+    return 0;
+  }
+
+  async function buildMarketSummaryPayload() {
+    const [mcpMkt, mcpScan, ver, au] = await Promise.all([
+      localJson('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nepse_market_summary', arguments: {} } })
+      }),
+      localJson('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'nepse_scan_stocks', arguments: { mode: 'all', limit: 6 } } })
+      }),
+      localJson('/api/chart/uploaded-version'),
+      localJson('/api/floorsheet/auto-update/status')
+    ]);
+
+    const mkt = JSON.parse(mcpMkt?.result?.content?.[0]?.text || '{}');
+    const sc  = JSON.parse(mcpScan?.result?.content?.[0]?.text || '{}');
+    const st  = mkt.sessionStats || {};
+    const total = Math.max(1, (st.advances || 0) + (st.declines || 0) + (st.unchanged || 0));
+    const breadthPct = r2(((st.advances || 0) / total) * 100);
+    const regime = breadthPct >= 56
+      ? '🟢 RISK-ON EXPANSION (1.0× Full Size)'
+      : (breadthPct <= 36 ? '🔴 RISK-OFF DEFENSIVE (0.25× Size)' : '🟡 ROTATIONAL / CHOPPY (0.5× Half Size)');
+
+    const buys = (sc.topBuy || []).slice(0, 4);
+    const topBuysTxt = buys.map(x =>
+      `• <b>${esc(x.sym)}</b>: Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Turn ${x.turnoverCr}Cr | Flow <b>${x.top3BrokerNetFlowPct >= 0 ? '+' : ''}${x.top3BrokerNetFlowPct}%</b>`
+    ).join('\n');
+
+    const sells = (sc.topSell || []).slice(0, 3);
+    const topSellsTxt = sells.map(x =>
+      `• <b>${esc(x.sym)}</b>: Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Z=${x.zScore}σ | Flow ${x.top3BrokerNetFlowPct}%`
+    ).join('\n');
+
+    const text = [
+      `📊 <b>NEPSE Accurate Market Data</b>`,
+      `🕒 ${esc(au.nst?.timeStr || '')} (${au.nst?.isMarketOpen ? '🟢 OPEN' : '🌙 Settled Close'})`,
+      `📅 Session: <b>${esc(ver.latestDate || mkt.latestSessionDate || 'N/A')}</b> (${ver.totalSessions || 0} synced days • ${ver.totalSymbols || 0} charts)`,
+      `🏛️ Regime: <b>${regime}</b>`,
+      `💰 Turnover: <b>Rs ${st.totalTurnoverCr ?? 'N/A'} Cr</b> | Scrips: <b>${st.totalStocks ?? 'N/A'}</b>`,
+      `📈 Adv: <b>${st.advances ?? 0}</b> (${breadthPct}%) | 📉 Dec: <b>${st.declines ?? 0}</b> | ➖ Unch: <b>${st.unchanged ?? 0}</b>`,
+      topBuysTxt ? `\n🟢 <b>Top Institutional Accumulation:</b>\n${topBuysTxt}` : '',
+      topSellsTxt ? `\n🔴 <b>Distribution / Overextended Watch:</b>\n${topSellsTxt}` : '',
+      `\n<i>Tap any stock below or simply type a symbol like <code>NABIL</code></i>`
+    ].filter(Boolean).join('\n');
+
+    const pickRow = buys.slice(0, 3).map(x => ({ text: `📈 ${x.sym}`, callback_data: `stock:${x.sym}` }));
+    const planRow = buys.slice(0, 3).map(x => ({ text: `🧮 Plan ${x.sym}`, callback_data: `plan:${x.sym}` }));
+    const inline_keyboard = [];
+    if (pickRow.length) inline_keyboard.push(pickRow);
+    if (planRow.length) inline_keyboard.push(planRow);
+    inline_keyboard.push([
+      { text: '🧭 Sector Rotation', callback_data: 'sector:' },
+      { text: '🔄 Update Data', callback_data: 'update:' },
+      { text: '🎯 Scanner', callback_data: 'scan:' }
+    ]);
+
+    return { text, extra: { reply_markup: { inline_keyboard } } };
+  }
+
+  async function dispatchAction(chatId, action, param = '') {
+    state.lastCommandAt = new Date().toISOString();
+    state.commandsHandled++;
+    const cfg = loadConfig();
+    if (!cfg.chatId) saveConfig({ chatId });
+
+    try {
+      if (action === 'start' || action === 'help') {
+        saveConfig({ chatId });
+        await sendMessage(chatId, [
+          `🤖 <b>NEPSE Pro Trader &amp; Newman AI Bot Ready!</b>`,
+          `Chat ID: <code>${esc(chatId)}</code> (auto-updates at 3:15 PM NST enabled)`,
+          ``,
+          `<b>Easy Access:</b>`,
+          `• Tap any button on the bottom menu keyboard — no typing needed!`,
+          `• Or simply type any stock symbol (e.g. <code>NABIL</code>, <code>CIT</code>, <code>SHIVM</code>) for instant accurate data &amp; Entry/Exit buttons.`,
+          ``,
+          `<b>Commands:</b>`,
+          `<code>/chart NABIL</code> • <code>/sector</code> • <code>/update</code> • <code>/market</code> • <code>/regime</code> • <code>/scan</code> • <code>/watchlist</code> • <code>/stock NABIL</code> • <code>/plan NABIL</code> • <code>/candle NABIL</code> • <code>/news NABIL</code> • <code>/ai &lt;question&gt;</code>`
+        ].join('\n'), { reply_markup: MAIN_REPLY_KEYBOARD });
+        return;
+      }
+
+      if (action === 'chart') {
+        const parts = String(param || 'NABIL').trim().split(/\s+/);
+        const sym = (parts[0] || 'NABIL').toUpperCase();
+        const bars = Math.max(20, Math.min(180, parseInt(parts[1], 10) || 60));
+
+        const [cdlRes, fundRes] = await Promise.all([
+          localJson(`/api/chart/candles?symbol=${encodeURIComponent(sym)}`),
+          localJson(`/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`).catch(() => ({}))
+        ]);
+        if (!cdlRes || !cdlRes.ok || !Array.isArray(cdlRes.candles) || !cdlRes.candles.length) {
+          await sendMessage(chatId, `❌ No chart candles found for <b>${esc(sym)}</b>.`);
+          return;
+        }
+
+        const all = cdlRes.candles.map(x => ({
+          date: String(x.time || x.date || ''),
+          o: Number(x.open ?? x.o ?? 0),
+          h: Number(x.high ?? x.h ?? 0),
+          l: Number(x.low ?? x.l ?? 0),
+          c: Number(x.close ?? x.c ?? 0),
+          v: Number(x.volume ?? x.v ?? 0)
+        })).filter(x => x.c > 0);
+        if (!all.length) {
+          await sendMessage(chatId, `❌ No valid price candles found for <b>${esc(sym)}</b>.`);
+          return;
+        }
+        const sma20All = all.map((_, idx) => {
+          if (idx < 19) return null;
+          let sum = 0;
+          for (let j = idx - 19; j <= idx; j++) sum += all[j].c;
+          return r2(sum / 20);
+        });
+        const k50 = 2 / 51;
+        let emaPrev = null;
+        const ema50All = all.map((bar, idx) => {
+          if (idx < 49) return null;
+          if (emaPrev === null) {
+            let sum = 0;
+            for (let j = 0; j < 50; j++) sum += all[j].c;
+            emaPrev = sum / 50;
+          } else {
+            emaPrev = bar.c * k50 + emaPrev * (1 - k50);
+          }
+          return r2(emaPrev);
+        });
+
+        const startIdx = Math.max(0, all.length - bars);
+        const slice = all.slice(startIdx);
+        const smaSlice = sma20All.slice(startIdx);
+        const emaSlice = ema50All.slice(startIdx);
+        const labels = slice.map(c => (c.date.length >= 10 ? c.date.slice(5) : c.date));
+        const vols = slice.map(c => c.v);
+        const maxVol = Math.max(1, ...vols);
+
+        const last = slice[slice.length - 1];
+        const prev = slice.length > 1 ? slice[slice.length - 2] : last;
+        const pct = prev.c > 0 ? r2(((last.c - prev.c) / prev.c) * 100) : 0;
+        const js = fundRes?.jimSimons || {};
+        const jp = js.entryExitPlan || {};
+        const entryPx = Number(jp.entryPrice || js.idealBuyPrice || 0);
+        const targetPx = Number(jp.exitTarget1 || js.meanTarget || 0);
+        const stopPx = Number(jp.stopLoss || js.quantStop || 0);
+
+        const priceVals = [
+          ...slice.map(c => c.l),
+          ...slice.map(c => c.h),
+          entryPx, targetPx, stopPx
+        ].filter(v => Number.isFinite(v) && v > 0);
+        const pMin = Math.min(...priceVals);
+        const pMax = Math.max(...priceVals);
+        const span = Math.max(1, pMax - pMin);
+        const yMin = r2(Math.max(0, pMin - span * 0.30));
+        const yMax = r2(pMax + span * 0.08);
+        const dojiTick = Math.max(0.35, span * 0.004);
+
+        const candleColors = slice.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+        const volColors = slice.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)'));
+        const wickWidth = slice.length > 120 ? 1.2 : 2;
+
+        const datasets = [
+          {
+            type: 'bar',
+            label: 'High-Low',
+            data: slice.map(c => [c.l, c.h]),
+            yAxisID: 'y',
+            backgroundColor: candleColors,
+            barThickness: wickWidth,
+            grouped: false,
+            order: 2
+          },
+          {
+            type: 'bar',
+            label: 'Candles',
+            data: slice.map(c => {
+              const lo = Math.min(c.o, c.c);
+              const hi = Math.max(c.o, c.c);
+              return [lo, hi === lo ? lo + dojiTick : hi];
+            }),
+            yAxisID: 'y',
+            backgroundColor: candleColors,
+            barPercentage: 0.76,
+            categoryPercentage: 0.86,
+            grouped: false,
+            order: 1
+          },
+          {
+            type: 'line',
+            label: 'SMA 20',
+            data: smaSlice,
+            yAxisID: 'y',
+            borderColor: '#f59e0b',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.2,
+            order: 0
+          },
+          {
+            type: 'bar',
+            label: 'Volume',
+            data: vols,
+            yAxisID: 'yVol',
+            backgroundColor: volColors,
+            barPercentage: 0.76,
+            categoryPercentage: 0.86,
+            grouped: false,
+            order: 5
+          }
+        ];
+        if (emaSlice.some(v => v !== null)) {
+          datasets.push({
+            type: 'line',
+            label: 'EMA 50',
+            data: emaSlice,
+            yAxisID: 'y',
+            borderColor: '#38bdf8',
+            borderWidth: 1.6,
+            pointRadius: 0,
+            tension: 0.2,
+            order: 0
+          });
+        }
+        if (entryPx > 0) {
+          datasets.push({
+            type: 'line',
+            label: `Entry ${entryPx}`,
+            data: slice.map(() => entryPx),
+            yAxisID: 'y',
+            borderColor: '#22c55e',
+            borderWidth: 1.6,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            order: 0
+          });
+        }
+        if (targetPx > 0) {
+          datasets.push({
+            type: 'line',
+            label: `Target ${targetPx}`,
+            data: slice.map(() => targetPx),
+            yAxisID: 'y',
+            borderColor: '#a855f7',
+            borderWidth: 1.6,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            order: 0
+          });
+        }
+        if (stopPx > 0) {
+          datasets.push({
+            type: 'line',
+            label: `Stop ${stopPx}`,
+            data: slice.map(() => stopPx),
+            yAxisID: 'y',
+            borderColor: '#ef4444',
+            borderWidth: 1.6,
+            borderDash: [3, 3],
+            pointRadius: 0,
+            order: 0
+          });
+        }
+
+        const chartCfg = {
+          type: 'bar',
+          data: { labels, datasets },
+          options: {
+            layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+            plugins: {
+              title: {
+                display: true,
+                text: `${sym} (${slice.length}D Candlestick)  |  LTP Rs ${last.c} (${pct >= 0 ? '+' : ''}${pct}%)  |  ${last.date}`,
+                color: '#f8fafc',
+                font: { size: 16, weight: 'bold' }
+              },
+              legend: {
+                labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } }
+              }
+            },
+            scales: {
+              x: {
+                ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 },
+                grid: { color: 'rgba(148,163,184,0.08)' }
+              },
+              y: {
+                position: 'right',
+                min: yMin,
+                max: yMax,
+                ticks: { color: '#e2e8f0' },
+                grid: { color: 'rgba(148,163,184,0.12)' }
+              },
+              yVol: {
+                position: 'left',
+                display: false,
+                min: 0,
+                max: Math.round(maxVol * 4.5),
+                grid: { display: false }
+              }
+            }
+          }
+        };
+
+        const caption = [
+          `📊 <b>${esc(sym)} — ${slice.length}D Candlestick Chart</b> (${esc(slice[0].date)} → ${esc(last.date)})`,
+          `LTP: <b>Rs ${last.c}</b> (${pct >= 0 ? '+' : ''}${pct}%) | O ${last.o} • H ${last.h} • L ${last.l}`,
+          `Vol: <b>${Number(last.v || 0).toLocaleString()}</b> | SMA20: <b>Rs ${smaSlice[smaSlice.length - 1] ?? '-'}</b> | EMA50: <b>Rs ${emaSlice[emaSlice.length - 1] ?? '-'}</b>`,
+          entryPx > 0 ? `🎯 Simons Plan (${esc(js.signal || 'WAIT')}): Entry <b>Rs ${entryPx}</b> • T1 <b>Rs ${targetPx}</b> • Stop <b>Rs ${stopPx}</b>` : '',
+          js.rsi14 != null ? `📉 RSI(14): ${js.rsi14} | Z-Score: ${js.zScore}σ` : ''
+        ].filter(Boolean).join('\n');
+
+        const chartKb = {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: `📊 60D`, callback_data: `chart:${sym} 60` },
+                { text: `📊 120D`, callback_data: `chart:${sym} 120` },
+                { text: `📊 180D`, callback_data: `chart:${sym} 180` }
+              ],
+              [
+                { text: `🧮 Plan ${sym}`, callback_data: `plan:${sym}` },
+                { text: `🕯️ Candle ${sym}`, callback_data: `candle:${sym}` },
+                { text: `🧭 Sectors`, callback_data: `sector:` }
+              ]
+            ]
+          }
+        };
+
+        try {
+          const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+          await sendPhoto(chatId, png, `${sym}_${slice.length}d_candles.png`, caption, chartKb);
+        } catch (imgErr) {
+          await sendMessage(chatId, `${caption}\n\n<i>(Chart image renderer busy: ${esc(imgErr.message)})</i>`, chartKb);
+        }
+        return;
+      }
+
+      if (action === 'sector' || action === 'sectors' || action === 'rotation') {
+        const sr = await localJson('/api/market/sector-rotation');
+        if (!sr || !sr.ok || !Array.isArray(sr.sectors) || !sr.sectors.length) {
+          await sendMessage(chatId, `❌ ${esc(sr?.error || 'Sector rotation data unavailable')}`);
+          return;
+        }
+        const top = sr.sectors.slice(0, 10);
+        const phaseColor = (p) => {
+          if (p.startsWith('LEADING')) return '#22c55e';
+          if (p.startsWith('IMPROVING')) return '#38bdf8';
+          if (p.startsWith('WEAKENING')) return '#f59e0b';
+          if (p.startsWith('LAGGING')) return '#ef4444';
+          return '#94a3b8';
+        };
+        const phaseIcon = (p) => {
+          if (p.startsWith('LEADING')) return '🟢';
+          if (p.startsWith('IMPROVING')) return '🔵';
+          if (p.startsWith('WEAKENING')) return '🟡';
+          if (p.startsWith('LAGGING')) return '🔴';
+          return '⚪';
+        };
+
+        const chartCfg = {
+          type: 'bar',
+          data: {
+            labels: top.map(s => `${s.sector} (${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%)`),
+            datasets: [{
+              label: 'Turnover (Rs Cr) • Green=Inflow  Blue=Improving  Amber=Weakening  Red=Outflow',
+              data: top.map(s => s.turnoverCr),
+              backgroundColor: top.map(s => phaseColor(s.phase)),
+              borderRadius: 4,
+              borderWidth: 0
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            layout: { padding: { top: 8, right: 16, bottom: 8, left: 8 } },
+            plugins: {
+              title: {
+                display: true,
+                text: `NEPSE Sector Rotation (${sr.sessionDate})  |  Total Rs ${sr.totalTurnoverCr} Cr`,
+                color: '#f8fafc',
+                font: { size: 16, weight: 'bold' }
+              },
+              legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+            },
+            scales: {
+              x: {
+                beginAtZero: true,
+                ticks: { color: '#e2e8f0' },
+                grid: { color: 'rgba(148,163,184,0.12)' }
+              },
+              y: {
+                ticks: { color: '#f1f5f9', font: { size: 11, weight: 'bold' } },
+                grid: { display: false }
+              }
+            }
+          }
+        };
+
+        const lines = top.slice(0, 8).map(s =>
+          `${phaseIcon(s.phase)} <b>${esc(s.sector)}</b>: ${s.turnoverCr}Cr (${s.sharePct}%) | Δ<b>${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%</b> | Avg ${s.avgPct >= 0 ? '+' : ''}${s.avgPct}% | Flow ${s.brokerFlowPct >= 0 ? '+' : ''}${s.brokerFlowPct}% | Top: <code>${esc(s.leader?.sym || '-')}</code>`
+        );
+
+        const caption = [
+          `🧭 <b>NEPSE Sector Rotation &amp; Money Flow</b>`,
+          `📅 ${esc(sr.sessionDate)} (vs ${sr.comparedAgainstDays}D avg) • Total: <b>Rs ${sr.totalTurnoverCr} Cr</b>`,
+          `🟢 Leading Inflow • 🔵 Improving • 🟡 Weakening • 🔴 Lagging`,
+          ``,
+          ...lines
+        ].join('\n');
+
+        const leaders = top
+          .filter(s => s.leader && s.leader.sym)
+          .sort((a, b) => b.rotationDeltaPct - a.rotationDeltaPct)
+          .slice(0, 3)
+          .map(s => s.leader.sym);
+
+        const inline_keyboard = [];
+        if (leaders.length) {
+          inline_keyboard.push(leaders.map(sym => ({ text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` })));
+          inline_keyboard.push(leaders.map(sym => ({ text: `🧮 Plan ${sym}`, callback_data: `plan:${sym}` })));
+        }
+        inline_keyboard.push([
+          { text: '📊 Market Summary', callback_data: 'market:' },
+          { text: '🎯 Full Scanner', callback_data: 'scan:' }
+        ]);
+        const sectorKb = { reply_markup: { inline_keyboard } };
+
+        try {
+          const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+          await sendPhoto(chatId, png, `nepse_sector_rotation_${sr.sessionDate}.png`, caption, sectorKb);
+        } catch (imgErr) {
+          await sendMessage(chatId, `${caption}\n\n<i>(Chart image renderer busy: ${esc(imgErr.message)})</i>`, sectorKb);
+        }
+        return;
+      }
+
+      if (action === 'status') {
+        const [au, ver, llm] = await Promise.all([
+          localJson('/api/floorsheet/auto-update/status'),
+          localJson('/api/chart/uploaded-version'),
+          localJson('/api/openllm/models')
+        ]);
+        await sendMessage(chatId, [
+          `🖥 <b>NEPSE Terminal Live Status</b>`,
+          `🕒 Clock: <b>${esc(au.nst?.timeStr || '')}</b> (${au.nst?.isMarketOpen ? '🟢 NEPSE OPEN' : '🌙 Closed'})`,
+          `📅 Latest Floorsheet: <b>${esc(ver.latestDate || 'N/A')}</b> (${ver.totalSessions || 0} sessions • ${ver.totalSymbols || 0} charts)`,
+          `⚡ Auto-Updater: ${au.autoUpdate?.running ? '⏳ Running…' : '✅ Ready'} (Last: ${esc(au.autoUpdate?.lastCompletedAt || 'Boot')})`,
+          `🧠 Local Open LLM: ${llm.online ? ('🟢 Online (' + esc((llm.models || []).join(', ')) + ')') : '🔴 Offline'}`
+        ].join('\n'), {
+          reply_markup: { inline_keyboard: [[{ text: '🔄 Update Market Data Now', callback_data: 'update:' }, { text: '📊 Market Summary', callback_data: 'market:' }]] }
+        });
+        return;
+      }
+
+      if (action === 'update') {
+        const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(param) ? param : null;
+        await sendMessage(chatId, `⏳ <b>Updating NEPSE Market Data${targetDate ? ' for ' + esc(targetDate) : ' (Auto Catch-Up)'}…</b>`);
+        const res = await localJson('/api/floorsheet/auto-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date: targetDate, force: !!targetDate, wait: true })
+        }, 180000);
+        await localJson('/api/chart/uploaded-version?force=1');
+        const mkt = await buildMarketSummaryPayload();
+        await sendMessage(chatId, `${res.ok ? '✅ <b>Market Data Updated &amp; All Charts Synced!</b>' : 'ℹ️ <b>Update Check Complete:</b> ' + esc(res.error || 'Already on latest closed session')}\n\n${mkt.text}`, mkt.extra);
+        return;
+      }
+
+      if (action === 'market' || action === 'regime') {
+        const mkt = await buildMarketSummaryPayload();
+        await sendMessage(chatId, mkt.text, mkt.extra);
+        return;
+      }
+
+      if (action === 'watch') {
+        const syms = param.toUpperCase().split(/[\s,]+/).filter(x => /^[A-Z0-9]{2,12}$/.test(x));
+        if (syms.length) {
+          saveConfig({ watchlist: syms.slice(0, 12) });
+          await sendMessage(chatId, `⭐ Watchlist updated: <b>${esc(syms.slice(0, 12).join(', '))}</b>`);
+        }
+        action = 'watchlist';
+      }
+
+      if (action === 'watchlist') {
+        const list = loadConfig().watchlist;
+        const rows = await Promise.all(list.slice(0, 8).map(async sym => {
+          try {
+            const m = await localJson('/api/mcp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'nepse_stock_floorsheet', arguments: { symbol: sym } } })
+            });
+            const d = JSON.parse(m?.result?.content?.[0]?.text || '{}');
+            if (!d.ok) return `• <b>${esc(sym)}</b>: No trade in latest session`;
+            const pct = calcAccuratePct(d);
+            const em = pct > 0 ? '🟢' : (pct < 0 ? '🔴' : '⚪');
+            return `${em} <b>${esc(d.sym)}</b>: Rs ${d.ltp} (${pct >= 0 ? '+' : ''}${pct}%) | VWAP ${d.vwap} | Flow ${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%`;
+          } catch (e) { return `• <b>${esc(sym)}</b>: Error`; }
+        }));
+        const kb = list.slice(0, 6).reduce((acc, s, i) => {
+          if (i % 3 === 0) acc.push([]);
+          acc[acc.length - 1].push({ text: `📈 ${s}`, callback_data: `stock:${s}` });
+          return acc;
+        }, []);
+        await sendMessage(chatId, `⭐ <b>Your NEPSE Watchlist</b>\n${rows.join('\n')}\n\n<i>Edit anytime: <code>/watch NABIL CIT SHIVM HDL</code></i>`, { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'stock') {
+        const sym = (param || 'NABIL').toUpperCase();
+        const [mcpRes, cdlRes] = await Promise.all([
+          localJson('/api/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nepse_stock_floorsheet', arguments: { symbol: sym } } })
+          }),
+          localJson(`/api/chart/candles?symbol=${encodeURIComponent(sym)}`).catch(() => null)
+        ]);
+        const d = JSON.parse(mcpRes?.result?.content?.[0]?.text || '{}');
+        if (!d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d.error || 'Stock not found in latest session')}`);
+          return;
+        }
+        const pct = calcAccuratePct(d);
+        const buyers = (d.topBuyers || []).slice(0, 3).map(b => `#${b.broker} (${b.pct}%)`).join(', ');
+        const sellers = (d.topSellers || []).slice(0, 3).map(s => `#${s.broker} (${s.pct}%)`).join(', ');
+        const barInfo = (cdlRes && cdlRes.ok) ? `📊 Chart History: <b>${cdlRes.count}</b> bars (${esc(cdlRes.fromDate)} → ${esc(cdlRes.toDate)})` : '';
+        await sendMessage(chatId, [
+          `📈 <b>${esc(d.sym)}</b> (${esc(d.name || d.sym)}) — ${esc(d.date)}`,
+          `LTP: <b>Rs ${d.ltp}</b> (${pct >= 0 ? '+' : ''}${pct}%) | VWAP: <b>Rs ${d.vwap}</b>`,
+          `OHLC: O ${d.open} • H ${d.high} • L ${d.low} • Prev ${d.prevClose}`,
+          `Volume: <b>${Number(d.qty || 0).toLocaleString()}</b> sh | Turnover: <b>Rs ${d.turnoverCr} Cr</b> (${d.trades} trades)`,
+          `🟢 Top Buyers: ${esc(buyers || 'N/A')}`,
+          `🔴 Top Sellers: ${esc(sellers || 'N/A')}`,
+          `⚖️ Top-3 Net Broker Flow: <b>${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%</b>`,
+          barInfo
+        ].filter(Boolean).join('\n'), stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'plan') {
+        const sym = (param || 'NABIL').toUpperCase();
+        const d = await localJson(`/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`);
+        const wb = d.warrenBuffett || {};
+        const js = d.jimSimons || {};
+        const jp = js.entryExitPlan || {};
+        const ws = d.wallStreetHighWinRate || {};
+        const wp = ws.entryExitPlan || {};
+        const jsBe = jp.entryPrice ? r2(jp.entryPrice * 1.0085) : null;
+        await sendMessage(chatId, [
+          `🏛️ <b>${esc(sym)} — Complete Entry &amp; Exit Plans</b>`,
+          ``,
+          `<b>1️⃣ Warren Buffett Value:</b>`,
+          `• Intrinsic: <b>${esc(wb.intrinsicValueText || 'N/A')}</b>`,
+          `• ${esc(wb.priceVsBvpsText || '')}`,
+          `• Margin of Safety: <b>${esc(wb.marginOfSafetyText || 'N/A')}</b>`,
+          ``,
+          `<b>2️⃣ Jim Simons Quant (${esc(js.signal || 'WAIT')}):</b>`,
+          `• Entry: <b>Rs ${jp.entryPrice || js.idealBuyPrice}</b> (${esc(jp.entryZone || '')})`,
+          `• Exit T1: <b>Rs ${jp.exitTarget1 || js.meanTarget}</b> (${jp.riskReward1 || '-'}R) | T2: Rs ${jp.exitTarget2 || js.upperBandTarget}`,
+          `• Hard Stop: <b>Rs ${jp.stopLoss || js.quantStop}</b> | Fee Break-Even: ~Rs ${jsBe || '-'}`,
+          `• Stats: Z=${js.zScore}σ • RSI(14)=${js.rsi14} • Mean Rs ${js.sma20}`,
+          ``,
+          `<b>3️⃣ Wall St Connors RSI(2) (${esc(ws.signal || 'WAIT')}):</b>`,
+          `• Entry: <b>Rs ${wp.entryPrice || ws.entryPrice}</b> (RSI-2: ${ws.rsi2} • SMA${ws.trendPeriod}: Rs ${ws.trendSma})`,
+          `• Exit T1: <b>Rs ${wp.exitTarget1 || ws.exitTarget}</b> | T2: Rs ${wp.exitTarget2 || ws.exitTarget2}`,
+          `• Hard Stop: <b>Rs ${wp.stopLoss || ws.stopLoss}</b> | 2024–26 Win Rate: <b>${ws.backtestWinRatePct ?? 'N/A'}%</b> (${ws.backtestWins || 0}/${ws.backtestTrades || 0})`
+        ].join('\n'), stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'candle') {
+        const sym = (param || 'NABIL').toUpperCase();
+        const d = await localJson('/api/agent/candle-forecast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sym, ai: '0' })
+        });
+        if (!d.ok) { await sendMessage(chatId, `❌ ${esc(d.error || 'Error')}`); return; }
+        const f = d.forecast || {};
+        const c0 = (d.recentCandles || [])[0] || {};
+        await sendMessage(chatId, [
+          `🕯️ <b>${esc(sym)} Candle &amp; Volume Forecast</b>`,
+          `Verdict: <b>${esc(f.decision)}</b> (LTP Rs ${f.currentPrice})`,
+          `Latest (${esc(c0.date)}): ${esc(c0.pattern)} | Vol ${c0.rvol}x | ${esc(c0.vsaSignal)}`,
+          `🟢 Buy Price: <b>Rs ${f.buyPrice}</b> | 🔴 Sell T1: <b>Rs ${f.sellTarget1}</b> (T2: Rs ${f.sellTarget2})`,
+          `🛑 Stop-Loss: <b>Rs ${f.stopLoss}</b> | 🔮 5D–10D Range: Rs ${f.forecastLow}–${f.forecastHigh}`,
+          `OBV: ${esc(f.obvTrend)} | RSI14: ${f.rsi14} | Broker Flow: ${f.brokerFlowPct}%`
+        ].join('\n'), stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'scan') {
+        const d = await localJson('/api/agent/scanner', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'all', limit: 6, ai: '0' })
+        });
+        const buyList = (d.scanData?.topBuy || []).slice(0, 5);
+        const buys = buyList.map(x =>
+          `🟢 <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) • Z=${x.zScore}σ • Flow=${x.top3BrokerNetFlowPct}%`
+        ).join('\n');
+        const sells = (d.scanData?.topSell || []).slice(0, 4).map(x =>
+          `🔴 <b>${esc(x.sym)}</b> Rs ${x.ltp} • Z=${x.zScore}σ • ${esc(x.signal)}`
+        ).join('\n');
+        const kb = buyList.slice(0, 3).map(x => ({ text: `🧮 Plan ${x.sym}`, callback_data: `plan:${x.sym}` }));
+        await sendMessage(chatId, [
+          `🎯 <b>MCP Quantitative Stock Scanner (${esc(d.sessionDate || '')})</b>`,
+          buys || 'No buy signals.',
+          sells ? `\n<b>Overextended / Sell Watch:</b>\n${sells}` : ''
+        ].filter(Boolean).join('\n'), kb.length ? { reply_markup: { inline_keyboard: [kb] } } : {});
+        return;
+      }
+
+      if (action === 'news') {
+        const sym = (param || 'NABIL').toUpperCase();
+        const d = await localJson(`/api/agent/news?sym=${encodeURIComponent(sym)}&ai=0`);
+        const arts = (d.articles || []).slice(0, 5).map((a, i) =>
+          `${i + 1}. [${esc(a.sentiment)}] ${esc(a.title)} (${esc(a.source || '')})`
+        ).join('\n');
+        await sendMessage(chatId, `📰 <b>${esc(sym)} News (${esc(d.sentimentSummary?.overall || 'NEUTRAL')})</b>\n${arts || 'No recent headlines found.'}`, stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'ai') {
+        if (!param) { await sendMessage(chatId, 'Usage: <code>/ai Should I buy NABIL today?</code>'); return; }
+        await sendMessage(chatId, `🧠 <i>Asking Newman AI (Open LLM + MCP)…</i>`);
+        const d = await localJson('/api/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: param, useMcp: true })
+        }, 95000);
+        const tools = (d.mcpToolsUsed || []).length ? `\n<i>🔌 MCP: ${esc(d.mcpToolsUsed.join(', '))}</i>` : '';
+        await sendMessage(chatId, `🤖 <b>Newman AI (${esc(d.model || d.source || 'AI')}):</b>\n${esc(d.answer || d.error || 'No reply')}${tools}`);
+        return;
+      }
+
+      await sendMessage(chatId, `Tap any button below or type a stock symbol like <code>NABIL</code>.`, { reply_markup: MAIN_REPLY_KEYBOARD });
+    } catch (err) {
+      await sendMessage(chatId, `❌ Error (${esc(action)}): ${esc(err.message)}`).catch(() => {});
+    }
+  }
+
+  async function handleTextMessage(msg) {
+    const chatId = String(msg.chat.id);
+    const raw = String(msg.text || '').trim();
+    if (!raw) return;
+
+    // Map Reply Keyboard tap buttons cleanly to actions
+    const btnMap = {
+      '📊 market': ['market', ''],
+      '🧭 sectors': ['sector', ''],
+      '🏛️ regime': ['regime', ''],
+      '🔄 update data': ['update', ''],
+      '🎯 scan picks': ['scan', ''],
+      '⭐ watchlist': ['watchlist', ''],
+      '🖥 status': ['status', ''],
+      '📊 chart nabil': ['chart', 'NABIL'],
+      '🧮 plan nabil': ['plan', 'NABIL'],
+      '🕯️ candle nabil': ['candle', 'NABIL'],
+      '❓ help': ['help', '']
+    };
+    const mapped = btnMap[raw.toLowerCase()];
+    if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
+
+    if (raw.startsWith('/')) {
+      const parts = raw.split(/\s+/);
+      const cmd = parts[0].slice(1).toLowerCase().split('@')[0];
+      const rest = parts.slice(1).join(' ').trim();
+      return dispatchAction(chatId, cmd, rest);
+    }
+
+    // Direct stock symbol shortcut (e.g. typing "NABIL" or "CIT")
+    if (/^[A-Za-z][A-Za-z0-9]{1,11}$/.test(raw)) {
+      return dispatchAction(chatId, 'stock', raw.toUpperCase());
+    }
+
+    // Any natural language question routes directly to Newman AI (Open LLM + MCP)
+    return dispatchAction(chatId, 'ai', raw);
+  }
+
+  async function handleCallbackQuery(cb) {
+    const chatId = String(cb.message?.chat?.id || cb.from?.id || '');
+    const data = String(cb.data || '');
+    try { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }, '', 5000); } catch (e) {}
+    if (!chatId || !data) return;
+    const colon = data.indexOf(':');
+    const action = colon >= 0 ? data.slice(0, colon) : data;
+    const param  = colon >= 0 ? data.slice(colon + 1) : '';
+    return dispatchAction(chatId, action, param);
+  }
+
+  async function pollLoop() {
+    while (state.running) {
+      const cfg = loadConfig();
+      if (!cfg.token) { state.running = false; break; }
+      try {
+        state.lastPollAt = new Date().toISOString();
+        const ctrl = new AbortController();
+        state.abortCtrl = ctrl;
+        const tid = setTimeout(() => ctrl.abort(), 32000);
+        const r = await fetch(`https://api.telegram.org/bot${cfg.token}/getUpdates?timeout=25&offset=${state.offset}`, {
+          signal: ctrl.signal
+        });
+        clearTimeout(tid);
+        const j = await r.json();
+        if (!j.ok) {
+          state.lastError = j.description || `HTTP ${r.status}`;
+          await new Promise(res => setTimeout(res, 5000));
+          continue;
+        }
+        state.lastError = null;
+        for (const upd of (j.result || [])) {
+          state.offset = Math.max(state.offset, upd.update_id + 1);
+          if (upd.callback_query) {
+            handleCallbackQuery(upd.callback_query).catch(() => {});
+          } else if (upd.message && upd.message.text) {
+            handleTextMessage(upd.message).catch(() => {});
+          }
+        }
+      } catch (err) {
+        if (!state.running) break;
+        if (err.name !== 'AbortError') {
+          state.lastError = err.message;
+          await new Promise(res => setTimeout(res, 4000));
+        }
+      }
+    }
+  }
+
+  async function start() {
+    const cfg = loadConfig();
+    if (!cfg.token) {
+      return { ok: false, error: 'Telegram Bot Token is required. Get one from @BotFather on Telegram.' };
+    }
+    const me = await tgApi('getMe', {}, cfg.token, 10000);
+    state.botUsername = me.username || null;
+    state.botFirstName = me.first_name || null;
+    state.lastError = null;
+    // Register native Telegram "/" menu commands so mobile users get 1-tap menu
+    try { await tgApi('setMyCommands', { commands: BOT_COMMANDS }, cfg.token, 8000); } catch (e) {}
+    saveConfig({ enabled: true });
+
+    if (!state.running) {
+      state.running = true;
+      pollLoop().catch(() => {});
+      console.log(`[Telegram Bot] Running as @${state.botUsername} (menu + inline buttons active)`);
+    }
+    return { ok: true, running: true, botUsername: state.botUsername, botFirstName: state.botFirstName };
+  }
+
+  function stop() {
+    state.running = false;
+    if (state.abortCtrl) {
+      try { state.abortCtrl.abort(); } catch (e) {}
+      state.abortCtrl = null;
+    }
+    saveConfig({ enabled: false });
+    return { ok: true, running: false };
+  }
+
+  async function pushMarketUpdate(reason = 'auto') {
+    const cfg = loadConfig();
+    if (!cfg.token || !cfg.chatId) {
+      return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
+    }
+    const mkt = await buildMarketSummaryPayload();
+    await sendMessage(cfg.chatId, `🔔 <b>Market Update (${esc(reason)})</b>\n\n${mkt.text}`, mkt.extra);
+    state.lastPushAt = new Date().toISOString();
+    return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
+  }
+
+  function getStatus() {
+    const cfg = loadConfig();
+    return {
+      ok: true,
+      configured: !!cfg.token,
+      hasChatId: !!cfg.chatId,
+      chatId: cfg.chatId || '',
+      watchlist: cfg.watchlist,
+      enabled: !!cfg.enabled,
+      autoPushAfterMarket: cfg.autoPushAfterMarket !== false,
+      running: state.running,
+      botUsername: state.botUsername,
+      botFirstName: state.botFirstName,
+      commandsHandled: state.commandsHandled,
+      lastPollAt: state.lastPollAt,
+      lastCommandAt: state.lastCommandAt,
+      lastPushAt: state.lastPushAt,
+      lastError: state.lastError
+    };
+  }
+
+  return { loadConfig, saveConfig, start, stop, sendMessage, pushMarketUpdate, getStatus };
+}
+
+if (require.main === module) {
+  const bot = createTelegramBotService({ port: process.env.PORT || 3000 });
+  bot.start().then(r => {
+    console.log('[Telegram Bot Standalone]', r);
+  }).catch(err => {
+    console.error('[Telegram Bot Standalone Error]', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { createTelegramBotService };

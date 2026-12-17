@@ -1,0 +1,9 @@
+node_modules/
+uploads/sync/.auto_update.lock
+uploads/sync/telegram_bot_config.json
+uploads/sync/raw_*.json
+uploads/floorsheet_*.tsv
+*.log
+.env
+.DS_Store
+Thumbs.db

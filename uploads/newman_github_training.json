@@ -1,0 +1,448 @@
+{
+  "ok": true,
+  "trainedAt": "2026-12-16T05:55:02.294Z",
+  "totalRepos": 25,
+  "readmesIngested": 24,
+  "repos": [
+    {
+      "repo": "openclaw/openclaw",
+      "category": "openclaw",
+      "categoryLabel": "OpenClaw",
+      "role": "Autonomous OS & Personal Agent Ecosystem",
+      "stars": 396270,
+      "language": "TypeScript",
+      "topics": [
+        "ai",
+        "assistant",
+        "crustacean",
+        "molty",
+        "openclaw",
+        "own-your-data"
+      ],
+      "description": "The AI that really does things. Any OS. Any Platform. The lobster way. 🦞 ",
+      "readmeIngested": true,
+      "readmeSummary": "OpenClaw 🦞 — Your assistant, on your devices, in your chats OpenClaw is an open-source AI assistant that runs on your own computer and meets you in the channels you already use: Discord, iMessage, Slack, Teams, Telegram, WhatsApp, and 20+ more, plus native apps for macOS, iOS, Android, Windows, and Linux. One Gateway runs it as a personal claw on a laptop or as a shared multip…"
+    },
+    {
+      "repo": "deepseek-ai/deepseek-harness",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "DeepSeek Open-Weight Plugin Harness",
+      "stars": 295702,
+      "language": "TypeScript",
+      "topics": [
+        "ai-agents",
+        "cordis",
+        "dsh",
+        "dsh-plugin"
+      ],
+      "description": "DeepSeek Harness: Everything is a Plugin.",
+      "readmeIngested": true,
+      "readmeSummary": "DeepSeek Harness English 中文 DeepSeek Harness ( dsh ) is an open-source agent harness developed by DeepSeek AI. It is built on an everything-is-a-plugin architecture and powered by Cordis, whose design is described in A Programming Paradigm for Spatiotemporal Composability . Documentation: https://deepseek-harness.github.io/deepseek-harness/ Developer preview DeepSeek Harness is…"
+    },
+    {
+      "repo": "n8n-io/n8n",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "Automated Agent & API Workflow Engine",
+      "stars": 214281,
+      "language": "TypeScript",
+      "topics": [
+        "ai",
+        "apis",
+        "automation",
+        "cli",
+        "data-flow",
+        "development"
+      ],
+      "description": "Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.",
+      "readmeIngested": true,
+      "readmeSummary": "n8n – The Platform for AI Agents and Workflow Automation Fair-code platform to build and deploy AI agents and workflows. Combine a visual canvas with custom code, run it self-hosted or in the cloud, and connect to 1500+ integrations. AI automation you can trust with real work, from prototype to production. Key Capabilities - AI-Native Automation Platform : Build and operational…"
+    },
+    {
+      "repo": "ollama/ollama",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "Local Open LLM Runtime (Llama, DeepSeek, Qwen, Gemma)",
+      "stars": 190324,
+      "language": "Go",
+      "topics": [
+        "deepseek",
+        "gemma",
+        "glm",
+        "go",
+        "golang",
+        "gpt-oss"
+      ],
+      "description": "Get up and running with Inkling, Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.",
+      "readmeIngested": true,
+      "readmeSummary": "Ollama Start building with open models. Access the latest releases locally or in the cloud with complete privacy. Download macOS or download manually Windows or download manually Linux Manual install instructions Docker The official Ollama Docker image ollama/ollama is available on Docker Hub. Libraries - ollama-python - ollama-js Community - Discord - 𝕏 (Twitter) - Reddit Get…"
+    },
+    {
+      "repo": "huggingface/transformers",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "Open-Source Model Definition Framework",
+      "stars": 169888,
+      "language": "Python",
+      "topics": [
+        "audio",
+        "deep-learning",
+        "deepseek",
+        "gemma",
+        "glm",
+        "hacktoberfest"
+      ],
+      "description": "🤗 Transformers: the model-definition framework for state-of-the-art machine learning models in text, vision, audio, and multimodal models, for both inference and training. ",
+      "readmeIngested": true,
+      "readmeSummary": "English 简体中文 繁體中文 한국어 Español 日本語 हिन्दी मराठी Русский Português తెలుగు Français Deutsch Italiano Tiếng Việt العربية اردو বাংলা فارسی Română Türkçe State-of-the-art pretrained models for inference and training Transformers is the model-definition framework for machine learning models in text, computer vision, audio, video, and multimodal tasks. It defines each model once, in Py…"
+    },
+    {
+      "repo": "langgenius/dify",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "Agentic Workflow & RAG Orchestration",
+      "stars": 163136,
+      "language": "Python",
+      "topics": [
+        "agent",
+        "agentic-ai",
+        "agentic-framework",
+        "agentic-workflow",
+        "ai",
+        "automation"
+      ],
+      "description": "Build Agentic workflows, RAG pipelines, with rich AI model and tool support on one collaborative workspace. Deploy on cloud, VPC, or self-hosted, so teams move from prototype to production without rebuilding the stack.",
+      "readmeIngested": true,
+      "readmeSummary": "Dify Cloud · Self-hosting · Documentation · Dify edition overview Dify is an open-source LLM app development platform. Its intuitive interface combines AI workflow, RAG pipeline, agent capabilities, model management, observability features (including Opik, Langfuse, and Arize Phoenix) and more, letting you quickly go from prototype to production. Here's a list of the core featu…"
+    },
+    {
+      "repo": "open-webui/open-webui",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "Self-Hosted Open LLM Web Interface",
+      "stars": 161194,
+      "language": "Svelte",
+      "topics": [
+        "ai",
+        "llm",
+        "llm-ui",
+        "llm-webui",
+        "llms",
+        "mcp"
+      ],
+      "description": "User-friendly AI Interface (Supports Ollama, OpenAI API, ...)",
+      "readmeIngested": true,
+      "readmeSummary": "Open WebUI Open WebUI is a home for AI : an extensible, easy-to-use, self-hosted platform built to run entirely offline. Connect local models through Ollama, use OpenAI-compatible APIs for local and cloud models, or add agents through Agent Client Protocol (ACP) . English 简体中文 繁體中文 한국어 Deutsch Español Français Italiano Dansk 日本語 Polski Русский Bosanski العربية Norsk Português (…"
+    },
+    {
+      "repo": "ggml-org/llama.cpp",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "User Tracked GitHub Repository",
+      "stars": 139344,
+      "language": "C++",
+      "topics": [
+        "ggml"
+      ],
+      "description": "LLM inference in C/C++",
+      "readmeIngested": true,
+      "readmeSummary": "llama.cpp LLM inference in C/C++ v1.0.0 / ggml / ops / maintainer PRs%20sort%3Aupdated-desc) / dev stats / lib llama API / llama-server REST API Description The main goal of llama.cpp is to enable LLM (and MLLM) inference with minimal setup and state-of-the-art performance on a wide range of hardware - locally and in the cloud. The llama.cpp project is built on top of the ggml …"
+    },
+    {
+      "repo": "vllm-project/vllm",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "High-Throughput Open LLM Inference Engine",
+      "stars": 98917,
+      "language": "Python",
+      "topics": [
+        "amd",
+        "blackwell",
+        "cuda",
+        "deepseek",
+        "deepseek-v3",
+        "gpt"
+      ],
+      "description": "A high-throughput and memory-efficient inference and serving engine for LLMs",
+      "readmeIngested": true,
+      "readmeSummary": "Easy, fast, and cheap LLM serving for everyone Documentation Blog Paper Twitter/X User Forum Developer Slack 🔥 We have built a vLLM website to help you get started with vLLM. Please visit vllm.ai to learn more. For events, please visit vllm.ai/events to join us. --- About vLLM is a fast and easy-to-use library for LLM inference and serving. Originally developed in the Sky Comp…"
+    },
+    {
+      "repo": "modelcontextprotocol/servers",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "Official MCP Reference Tool Servers",
+      "stars": 92923,
+      "language": "TypeScript",
+      "topics": [],
+      "description": "Model Context Protocol Reference Servers",
+      "readmeIngested": true,
+      "readmeSummary": "Model Context Protocol servers This repository is a collection of reference implementations for the Model Context Protocol (MCP), as well as references to community-built servers and additional resources. [!IMPORTANT] If you are looking for a list of MCP servers, you can browse published servers on the MCP Registry. The repository served by this README is dedicated to housing j…"
+    },
+    {
+      "repo": "nomic-ai/gpt4all",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "Offline Desktop Open LLM Engine",
+      "stars": 77327,
+      "language": "C++",
+      "topics": [
+        "ai-chat",
+        "llm-inference"
+      ],
+      "description": "GPT4All: Run Local LLMs on Any Device. Open-source and available for commercial use.",
+      "readmeIngested": true,
+      "readmeSummary": "GPT4All Now with support for DeepSeek R1 Distillations Website &bull; Documentation &bull; Discord &bull; YouTube Tutorial GPT4All runs large language models (LLMs) privately on everyday desktops & laptops. No API calls or GPUs required - you can just download the application and get started . Read about what's new in our blog . Subscribe to the newsletter https://github.com/no…"
+    },
+    {
+      "repo": "aaif-goose/goose",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "Extensible Open-Source AI Agent Framework",
+      "stars": 57731,
+      "language": "Rust",
+      "topics": [
+        "acp",
+        "ai",
+        "ai-agents",
+        "mcp"
+      ],
+      "description": "an open source, extensible AI agent that goes beyond code suggestions - install, execute, edit, and test with any LLM",
+      "readmeIngested": true,
+      "readmeSummary": "Open Intelligence Kit (oi-kit) and goose Build agents that run anywhere with oi-kit. oi-kit provides the reusable Rust components for building agents. goose is a complete agent built with oi-kit: use its desktop app or CLI, or make it the agent backend for your own application over ACP. Both live in this repository. goose is part of the Agentic AI Foundation (AAIF) at the Linux…"
+    },
+    {
+      "repo": "QuantumNous/new-api",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "Unified Multi-Model AI Gateway",
+      "stars": 53582,
+      "language": "Go",
+      "topics": [
+        "ai-gateway",
+        "api-management",
+        "claude",
+        "deepseek",
+        "gemini",
+        "llm-gateway"
+      ],
+      "description": "Open-source AI gateway. Self-hosted LLM gateway with OpenAI-, Claude- and Gemini-compatible APIs, model routing, access control, usage tracking and cost accounting.",
+      "readmeIngested": true,
+      "readmeSummary": "New API An AI gateway for models, applications, and agents 简体中文 繁體中文 English Français 日本語 Screenshots • Capabilities • Quick start • Deployment • Development • Documentation --- 📝 Project Description New API is a self-hosted AI gateway for applications, agents, and teams. Connect upstream model services, expose a consistent API to your clients, and manage routing, access, usag…"
+    },
+    {
+      "repo": "microsoft/qlib",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "User Tracked GitHub Repository",
+      "stars": 51100,
+      "language": "Python",
+      "topics": [
+        "algorithmic-trading",
+        "auto-quant",
+        "deep-learning",
+        "finance",
+        "fintech",
+        "investment"
+      ],
+      "description": "Qlib is an AI-oriented Quant investment platform that aims to use AI tech to empower Quant Research, from exploring ideas to implementing productions. Qlib supports diverse ML modeling paradigms, including supervised learning, market dynamics modeling, and RL, and is now equipped with https://github.com/microsoft/RD-Agent to automate R&D process.",
+      "readmeIngested": true,
+      "readmeSummary": "Unreleased breaking change: artifact loading New source builds introduce a backward-incompatible safety default : recorder loads are restricted. If you reload saved models/datasets, resume online or delayed training, or use DDG-DA, verify the artifact writer and storage permissions before opting in with trusted=True (CLI: --trusted=True ). Fresh in-memory training and supported…"
+    },
+    {
+      "repo": "mudler/LocalAI",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "Local OpenAI-Compatible Open LLM Server",
+      "stars": 50905,
+      "language": "Go",
+      "topics": [
+        "agents",
+        "ai",
+        "api",
+        "audio-generation",
+        "decentralized",
+        "distributed"
+      ],
+      "description": "LocalAI is the open-source AI engine. Run any model - LLMs, vision, voice, image, video - on any hardware. No GPU required.",
+      "readmeIngested": true,
+      "readmeSummary": "Documentation Quick start Discord FAQ Blog LocalAI runs open models for chat, images, speech and video on your own machines. The API speaks the OpenAI and Anthropic formats. Your team gets chats, files and documents on top, and the assistant can write and run code. It runs on a laptop, a server, in a container or on Kubernetes, and a distributed mode spreads models over several…"
+    },
+    {
+      "repo": "modelcontextprotocol/python-sdk",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "Official Python MCP SDK",
+      "stars": 25170,
+      "language": "Python",
+      "topics": [
+        "mcp",
+        "mcp-client",
+        "mcp-server",
+        "python"
+      ],
+      "description": "The official Python SDK for Model Context Protocol servers and clients",
+      "readmeIngested": true,
+      "readmeSummary": "MCP Python SDK Python implementation of the Model Context Protocol (MCP) [![PyPI][pypi-badge]][pypi-url] [![MIT licensed][mit-badge]][mit-url] [![Python Version][python-badge]][python-url] [![Documentation][docs-badge]][docs-url] [![Protocol][protocol-badge]][protocol-url] [![Specification][spec-badge]][spec-url] Documentation The documentation lives at . It has a Get started g…"
+    },
+    {
+      "repo": "mementum/backtrader",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "User Tracked GitHub Repository",
+      "stars": 23925,
+      "language": "Python",
+      "topics": [
+        "backtesting",
+        "metaclass",
+        "python",
+        "trading"
+      ],
+      "description": "Python Backtesting library for trading strategies",
+      "readmeIngested": false,
+      "readmeSummary": "Python Backtesting library for trading strategies"
+    },
+    {
+      "repo": "AI4Finance-Foundation/FinRL",
+      "category": "openllm",
+      "categoryLabel": "Open LLM",
+      "role": "User Tracked GitHub Repository",
+      "stars": 17315,
+      "language": "Jupyter Notebook",
+      "topics": [
+        "algorithmic-trading",
+        "deep-reinforcement-learning",
+        "drl-algorithms",
+        "drl-framework",
+        "drl-trading-agents",
+        "finance"
+      ],
+      "description": "FinRL®:  Financial Reinforcement Learning. 🔥",
+      "readmeIngested": true,
+      "readmeSummary": "FinRL: Financial Reinforcement Learning → FinRL-X [!IMPORTANT] FinRL-X is the next-generation evolution of FinRL, designed for AI-native, modular, and production-oriented quantitative trading. - This repository ( FinRL ) preserves the original end-to-end educational and research framework. - For the latest architecture, live trading deployment, and production-focused developmen…"
+    },
+    {
+      "repo": "modelcontextprotocol/typescript-sdk",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "Official TypeScript SDK (Node / Express)",
+      "stars": 13927,
+      "language": "TypeScript",
+      "topics": [
+        "mcp",
+        "mcp-client",
+        "mcp-server",
+        "typescript"
+      ],
+      "description": "The official TypeScript SDK for Model Context Protocol servers and clients",
+      "readmeIngested": true,
+      "readmeSummary": "MCP TypeScript SDK [!IMPORTANT] This is the main branch: v2 of the SDK ( @modelcontextprotocol/server , @modelcontextprotocol/client ), the stable release line, implementing the 2026-07-28 MCP spec. Start with the v2 documentation; coming from v1, see the migration guide. v1.x ( @modelcontextprotocol/sdk ) lives on the v1.x branch and continues to receive bug fixes and security…"
+    },
+    {
+      "repo": "TA-Lib/ta-lib-python",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "User Tracked GitHub Repository",
+      "stars": 12532,
+      "language": "Cython",
+      "topics": [
+        "finance",
+        "pattern-recognition",
+        "python",
+        "quantitative-finance",
+        "ta-lib",
+        "technical-analysis"
+      ],
+      "description": "Python wrapper for TA-Lib (http://ta-lib.org/).",
+      "readmeIngested": true,
+      "readmeSummary": "TA-Lib 📈 This is a Python wrapper for TA-Lib. From the homepage: TA-Lib implements the standard technical analysis algorithms used across the industry, and is often the reference other libraries test their results against. 200+ indicators: ADX, MACD, RSI, Stochastic, Bollinger Bands and more, plus candlestick pattern recognition Batch and streaming: compute a whole array, or u…"
+    },
+    {
+      "repo": "tadata-org/fastapi_mcp",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "API-to-MCP Tool Server Expose",
+      "stars": 12037,
+      "language": "Python",
+      "topics": [
+        "ai",
+        "authentication",
+        "authorization",
+        "claude",
+        "cursor",
+        "fastapi"
+      ],
+      "description": "Expose your FastAPI endpoints as Model Context Protocol (MCP) tools, with Auth!",
+      "readmeIngested": true,
+      "readmeSummary": "Built by Tadata FastAPI-MCP Expose your FastAPI endpoints as Model Context Protocol (MCP) tools, with Auth! Features - Authentication built in, using your existing FastAPI dependencies! - FastAPI-native: Not just another OpenAPI - MCP converter - Zero/Minimal configuration required - just point it at your FastAPI app and it works - Preserving schemas of your request models and …"
+    },
+    {
+      "repo": "mcp-use/mcp-use",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "MCP Apps & Fullstack Agent Bridge",
+      "stars": 11077,
+      "language": "TypeScript",
+      "topics": [
+        "agent-plugins",
+        "agentic-framework",
+        "ai",
+        "apps-sdk",
+        "chatgpt",
+        "claude-code"
+      ],
+      "description": "The fullstack MCP framework to develop MCP Apps for ChatGPT / Claude & MCP Servers for AI Agents.",
+      "readmeIngested": true,
+      "readmeSummary": "The TypeScript framework for MCP Build, test, and ship MCP servers, ChatGPT plugins, Claude connectors Fully Typed, native Views and MCP Apps support, built-in Inspector and first class Agent experience. Documentation · Inspector · Examples · Deploy [!NOTE] Migrating from v1? Give it to your agent: Read the migration guide → Get started Start with your agent Read the prompt → S…"
+    },
+    {
+      "repo": "polakowo/vectorbt",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "User Tracked GitHub Repository",
+      "stars": 10175,
+      "language": "Python",
+      "topics": [
+        "algorithmic-trading",
+        "algorithmic-traiding",
+        "backtesting",
+        "cryptocurrency",
+        "data-science",
+        "data-visualization"
+      ],
+      "description": "The research engine that gives you an unfair advantage. Run thousands of trading ideas before others finish one.",
+      "readmeIngested": true,
+      "readmeSummary": "简体中文 / English Features · Installation · Examples · Links Trading research at scale. VectorBT is a Python toolkit for trading research. Explore market data, build indicators and signals, and compare thousands of ideas across assets and timeframes. NumPy arrays, Numba acceleration, and an optional Rust engine let you run large experiments in a few lines of Python. --- Move from …"
+    },
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "category": "mcp",
+      "categoryLabel": "MCP",
+      "role": "MCP Protocol Specification & Schema",
+      "stars": 9929,
+      "language": "TypeScript",
+      "topics": [
+        "docs",
+        "mcp",
+        "specification",
+        "standard"
+      ],
+      "description": "Specification and documentation for the Model Context Protocol",
+      "readmeIngested": true,
+      "readmeSummary": "Model Context Protocol (MCP) Just heard of MCP and not sure where to start? Check out our documentation website. This repo contains the: - MCP specification - MCP protocol schema - Official MCP documentation The schema is defined in TypeScript first, but made available as JSON Schema as well, for wider compatibility. The official MCP documentation is built using Mintlify and av…"
+    },
+    {
+      "repo": "freqtrade/freqtrade",
+      "category": "agent",
+      "categoryLabel": "Website Agent",
+      "role": "User Tracked GitHub Repository",
+      "stars": 0,
+      "language": "Multi",
+      "topics": [],
+      "description": "",
+      "readmeIngested": true,
+      "readmeSummary": "Freqtrade is a free and open source crypto trading bot written in Python. It is designed to support all major exchanges and be controlled via Telegram or webUI. It contains backtesting, plotting and money management tools as well as strategy optimization by machine learning. Disclaimer This software is for educational purposes only. Do not risk money which you are afraid to los…"
+    }
+  ]
+}

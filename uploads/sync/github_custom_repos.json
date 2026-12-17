@@ -1,0 +1,177 @@
+[
+  {
+    "repo": "ggml-org/llama.cpp",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "deepseek-ai/deepseek-harness",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "ollama/ollama",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "openclaw/openclaw",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "modelcontextprotocol/servers",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "modelcontextprotocol/typescript-sdk",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "mcp-use/mcp-use",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "tadata-org/fastapi_mcp",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "modelcontextprotocol/modelcontextprotocol",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "modelcontextprotocol/python-sdk",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "n8n-io/n8n",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "aaif-goose/goose",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "QuantumNous/new-api",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "langgenius/dify",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "huggingface/transformers",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "vllm-project/vllm",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "open-webui/open-webui",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "mudler/LocalAI",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "nomic-ai/gpt4all",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "freqtrade/freqtrade",
+    "category": "agent",
+    "categoryLabel": "Website Agent",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "microsoft/qlib",
+    "category": "agent",
+    "categoryLabel": "Website Agent",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "mementum/backtrader",
+    "category": "agent",
+    "categoryLabel": "Website Agent",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "polakowo/vectorbt",
+    "category": "agent",
+    "categoryLabel": "Website Agent",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "AI4Finance-Foundation/FinRL",
+    "category": "openllm",
+    "categoryLabel": "Open LLM",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  },
+  {
+    "repo": "TA-Lib/ta-lib-python",
+    "category": "mcp",
+    "categoryLabel": "MCP",
+    "role": "User Tracked GitHub Repository",
+    "custom": true
+  }
+]
