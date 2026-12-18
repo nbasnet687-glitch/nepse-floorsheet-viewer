@@ -276,9 +276,293 @@ async function selectAndExecuteMcpTools(q, explicitSym = '') {
   return results;
 }
 
+// ─── Claude-Grade Universal Newman AI Engine (Any Question + Multi-Turn + MCP) ─
+const NEWMAN_CHAT_SESSIONS = new Map();
+const MAX_CHAT_SESSIONS = 120;
+const MAX_CHAT_TURNS = 12;
+
+const CLAUDE_UNIVERSAL_SYSTEM_PROMPT = [
+  'You are Newman AI, a highly intelligent, helpful, and thoughtful AI assistant modeled after Claude.',
+  'You can answer ANY question across every domain: software engineering, debugging, math, science, business, writing, brainstorming, everyday life, general knowledge, and Nepal Stock Exchange (NEPSE) investing & quantitative trading.',
+  'Style guidelines:',
+  '- Be clear, direct, accurate, and well-structured using clean headings, bullet points, or fenced code blocks when helpful.',
+  '- Give concise answers for simple questions and thorough step-by-step explanations for complex ones.',
+  '- Never refuse general non-stock questions or force NEPSE stock topics into unrelated questions.',
+  '- When live NEPSE MCP Tool Outputs are provided below, cite those exact verified numbers (LTP, VWAP, Broker Flow, Entry/Target/Stop, Sector Rotation) accurately.',
+  '- If you are uncertain about a live real-time fact not provided in context, say so honestly instead of guessing.'
+].join('\n');
+
+function isNepseFinanceQuery(q, sym = '') {
+  if (sym && String(sym).trim()) return true;
+  const text = String(q || '');
+  if (/\b(nepse|floorsheet|broker|scrip|ltp|vwap|candle|rsi|macd|sma|ema|obv|z-score|buffett|jim simons|simons|wyckoff|vsa|sector rotation|turnover|dividend|bonus|eps|bvps|pe ratio|book close|agm|stop loss|entry|exit|bullish|bearish|accumulation|distribution|watchlist|scanner|stock|share|shares|hydropower|commercial bank|microfinance|debenture|ipo)\b/i.test(text)) {
+    return true;
+  }
+  const upperTokens = text.match(/\b[A-Z]{3,8}\b/g) || [];
+  const knownTickers = new Set(Object.keys(NEPSE_SECTOR_OVERRIDES || {}));
+  if (upperTokens.some(t => knownTickers.has(t))) return true;
+  return false;
+}
+
+function getSessionHistory(sessionId) {
+  if (!sessionId) return [];
+  const key = String(sessionId).slice(0, 80);
+  return NEWMAN_CHAT_SESSIONS.get(key) || [];
+}
+
+function appendSessionHistory(sessionId, userText, assistantText) {
+  if (!sessionId || !userText || !assistantText) return;
+  const key = String(sessionId).slice(0, 80);
+  const hist = NEWMAN_CHAT_SESSIONS.get(key) || [];
+  hist.push({ role: 'user', content: String(userText).slice(0, 2000) });
+  hist.push({ role: 'assistant', content: String(assistantText).slice(0, 3000) });
+  while (hist.length > MAX_CHAT_TURNS * 2) hist.shift();
+  NEWMAN_CHAT_SESSIONS.set(key, hist);
+  if (NEWMAN_CHAT_SESSIONS.size > MAX_CHAT_SESSIONS) {
+    const oldest = NEWMAN_CHAT_SESSIONS.keys().next().value;
+    if (oldest) NEWMAN_CHAT_SESSIONS.delete(oldest);
+  }
+}
+
+async function queryAnthropicClaude(systemPrompt, messages, timeoutMs = 45000) {
+  const apiKey = String(process.env.ANTHROPIC_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514';
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 1600,
+        system: systemPrompt,
+        messages
+      }),
+      signal: ctrl.signal
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const txt = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+    if (txt) return { answer: txt, source: 'anthropic-claude', model };
+  } catch (e) {} finally { clearTimeout(tid); }
+  return null;
+}
+
+async function queryOpenAICompatibleCloud(endpoint, apiKey, model, sourceName, systemPrompt, messages, extraHeaders = {}, timeoutMs = 35000) {
+  if (!apiKey) return null;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      }, extraHeaders),
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 1400,
+        messages: [{ role: 'system', content: systemPrompt }, ...messages]
+      }),
+      signal: ctrl.signal
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const txt = String(j?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (txt) return { answer: txt, source: sourceName, model };
+  } catch (e) {} finally { clearTimeout(tid); }
+  return null;
+}
+
+async function queryGoogleGeminiCloud(systemPrompt, messages, timeoutMs = 35000) {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const contents = messages.map(m => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }]
+    }));
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1400 }
+      }),
+      signal: ctrl.signal
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const txt = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+    if (txt) return { answer: txt, source: 'google-gemini', model };
+  } catch (e) {} finally { clearTimeout(tid); }
+  return null;
+}
+
+async function queryLocalOllamaChat(systemPrompt, messages, openLlmUrl = '', openLlmModel = '', timeoutMs = 90000) {
+  if (IS_CLOUD && !openLlmUrl && !process.env.OPEN_LLM_URL) return null;
+  const probe = await probeLocalOpenLlm(openLlmUrl);
+  if (!probe.online || !probe.models.length) return null;
+  const preferred =
+    probe.models.find(m => /qwen2\.5-coder:3b|qwen3\.5:2b|llama3|mistral|gemma/i.test(m)) ||
+    probe.models.find(m => /qwen2\.5-coder:1\.5b/i.test(m)) ||
+    probe.models[0];
+  const model = openLlmModel || preferred;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${probe.endpoint}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        think: false,
+        keep_alive: '30m',
+        options: { num_predict: 950, temperature: 0.45 },
+        messages: [{ role: 'system', content: systemPrompt }, ...messages]
+      }),
+      signal: ctrl.signal
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    let txt = String(j?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!txt && j?.message?.thinking) txt = String(j.message.thinking).trim();
+    if (txt.length > 2) return { answer: txt, source: 'open-llm-local', model, endpoint: probe.endpoint };
+  } catch (e) {} finally { clearTimeout(tid); }
+  return null;
+}
+
+function trySafeMathEval(q) {
+  const cleaned = String(q || '')
+    .replace(/^(what is|calculate|compute|solve|eval)\s+/i, '')
+    .replace(/[?=]+$/g, '')
+    .replace(/\btimes\b/gi, '*')
+    .replace(/\bdivided by\b/gi, '/')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .trim();
+  if (!cleaned || cleaned.length > 80) return null;
+  if (!/^[\d\s+\-*/().%^]+$/.test(cleaned)) return null;
+  if (!/[+\-*/%^]/.test(cleaned)) return null;
+  try {
+    const expr = cleaned.replace(/\^/g, '**');
+    const val = Function(`"use strict"; return (${expr});`)();
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      const rounded = Math.round(val * 1e8) / 1e8;
+      return `**Result:** \`${cleaned} = ${rounded.toLocaleString()}\``;
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function queryUniversalKnowledgeFallback(q) {
+  const mathAns = trySafeMathEval(q);
+  if (mathAns) return { answer: mathAns, source: 'math-engine', model: 'newman-math' };
+
+  const searchTerm = String(q || '')
+    .replace(/^(who is|who was|what is|what are|explain|tell me about|define|how does|how do|why is|where is)\s+/i, '')
+    .replace(/[?.!]+$/g, '')
+    .trim();
+  if (!searchTerm || searchTerm.length < 2) return null;
+
+  // 1. Live Wikipedia OpenSearch + Summary (fast, reliable, no key)
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 8000);
+    const osRes = await fetch(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(searchTerm)}&limit=3&format=json`, {
+      headers: { 'User-Agent': 'NewmanAI/2.0 (Universal Assistant)' },
+      signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    if (osRes.ok) {
+      const osData = await osRes.json();
+      const titles = Array.isArray(osData?.[1]) ? osData[1] : [];
+      if (titles.length) {
+        const sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titles[0])}`, {
+          headers: { 'User-Agent': 'NewmanAI/2.0 (Universal Assistant)' }
+        });
+        if (sumRes.ok) {
+          const sum = await sumRes.json();
+          if (sum && sum.extract && sum.extract.length > 30) {
+            const url = sum.content_urls?.desktop?.page || '';
+            return {
+              answer: `### ${sum.title}\n\n${sum.extract}${url ? `\n\n_Source: Wikipedia (${url})_` : ''}`,
+              source: 'live-knowledge',
+              model: 'wikipedia-instant'
+            };
+          }
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 2. Live DuckDuckGo Instant Answer
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 7000);
+    const ddg = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(searchTerm)}&format=json&no_html=1&skip_disambig=1`, {
+      headers: { 'User-Agent': 'NewmanAI/2.0' },
+      signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    if (ddg.ok) {
+      const j = await ddg.json();
+      const text = j.AbstractText || j.Answer || (j.RelatedTopics?.[0]?.Text || '');
+      if (text && text.length > 20) {
+        return {
+          answer: `### ${j.Heading || searchTerm}\n\n${text}${j.AbstractURL ? `\n\n_Source: ${j.AbstractSource || 'Web'} (${j.AbstractURL})_` : ''}`,
+          source: 'live-knowledge',
+          model: 'duckduckgo-instant'
+        };
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+app.get('/api/ai/providers', async (req, res) => {
+  const localProbe = IS_CLOUD ? { online: false, models: [] } : await probeLocalOpenLlm('').catch(() => ({ online: false, models: [] }));
+  res.json({
+    ok: true,
+    cloudMode: IS_CLOUD,
+    providers: {
+      anthropicClaude: !!process.env.ANTHROPIC_API_KEY,
+      groq: !!process.env.GROQ_API_KEY,
+      googleGemini: !!process.env.GEMINI_API_KEY,
+      openRouter: !!process.env.OPENROUTER_API_KEY,
+      localOllama: !!localProbe.online,
+      localModels: localProbe.models || [],
+      liveKnowledgeFallback: true
+    }
+  });
+});
+
 app.post('/api/ai', async (req, res) => {
-  const { question, prompt, message, context, openLlmUrl, openLlmModel, useMcp = true, sym = '' } = req.body || {};
+  const {
+    question, prompt, message, context,
+    openLlmUrl, openLlmModel,
+    useMcp = true, sym = '',
+    sessionId = 'default', clearHistory = false
+  } = req.body || {};
   const q = String(question || prompt || message || '').trim();
+  if (clearHistory && sessionId) {
+    NEWMAN_CHAT_SESSIONS.delete(String(sessionId).slice(0, 80));
+    if (!q) return res.json({ ok: true, answer: 'Conversation history cleared. Ask me anything!', source: 'system', mcpToolsUsed: [] });
+  }
   if (!q) {
     return res.status(400).json({ ok: false, error: 'question is required' });
   }
@@ -298,25 +582,25 @@ app.post('/api/ai', async (req, res) => {
     }
   }
 
-  // 2. Execute live MCP Tools for verified NEPSE market / floorsheet / scanner / news / fundamental context
+  // 2. Smart Intent Routing: only attach live NEPSE MCP tools when asking about stocks/NEPSE
+  const isFinance = isNepseFinanceQuery(q, sym);
   let mcpResults = [];
   let mcpToolsUsed = [];
-  if (useMcp !== false) {
+  if (useMcp !== false && isFinance) {
     try {
       mcpResults = await selectAndExecuteMcpTools(q, sym);
       mcpToolsUsed = mcpResults.filter(r => r.ok).map(r => r.tool);
     } catch (e) {}
   }
 
-  // 3. Build prompt with live MCP tool context + floorsheet context
-  let fullPrompt = kb.systemPrompt + '\nAnswer concisely in under 140 words using exact numbers from the MCP tool outputs below when available.';
-  if (context && context.trim()) {
-    fullPrompt += '\n\nActive screen context:\n' + context.trim().slice(0, 600);
+  // 3. Build Claude-style system prompt + optional live MCP / GitHub context
+  let systemPrompt = CLAUDE_UNIVERSAL_SYSTEM_PROMPT;
+  if (isFinance && context && context.trim()) {
+    systemPrompt += '\n\nActive NEPSE screen context:\n' + context.trim().slice(0, 800);
   }
   if (mcpResults.length) {
     const compactMcp = mcpResults.map(r => {
       if (!r.ok) return `[MCP ${r.tool} ERROR]: ${r.error}`;
-      // Condense large arrays for fast Open LLM inference
       const d = r.data || {};
       if (r.tool === 'nepse_scan_stocks') {
         return `[MCP nepse_scan_stocks (${d.sessionDate})]: TopBuy=${JSON.stringify((d.topBuy || []).slice(0, 4).map(x => ({ sym: x.sym, ltp: x.ltp, pct: x.pct, z: x.zScore, flowPct: x.top3BrokerNetFlowPct, sig: x.signal })))}; TopSell=${JSON.stringify((d.topSell || []).slice(0, 3).map(x => ({ sym: x.sym, ltp: x.ltp, z: x.zScore, sig: x.signal })))}`;
@@ -332,7 +616,7 @@ app.post('/api/ai', async (req, res) => {
       }
       return `[MCP ${r.tool}]: ${JSON.stringify(d).slice(0, 900)}`;
     }).join('\n');
-    fullPrompt += '\n\nLive MCP Tool Outputs:\n' + compactMcp;
+    systemPrompt += '\n\nLive MCP Tool Outputs:\n' + compactMcp;
   }
   if (/openclaw|open\s*llm|ollama|vllm|mcp|model context protocol|github|langgraph|autogen|crewai|dify|n8n|llama\.cpp|fastmcp|train|repo/i.test(q)) {
     try {
@@ -343,71 +627,90 @@ app.post('/api/ai', async (req, res) => {
           const short = (r.repo.split('/')[1] || r.repo).toLowerCase();
           return lowerQ.includes(short) || lowerQ.includes(r.repo.toLowerCase()) || lowerQ.includes((r.category || '').toLowerCase());
         });
-        const picked = (matched.length ? matched : trained.repos).slice(0, 8);
+        const picked = (matched.length ? matched : trained.repos).slice(0, 6);
         const digest = picked.map(r =>
           `- [${r.categoryLabel}] ${r.repo} (${(r.stars || 0).toLocaleString()}★): ${r.role}. ${r.readmeSummary || r.description || ''}`
         ).join('\n');
-        fullPrompt += '\n\nNewman AI Trained GitHub Repository Knowledge (' + trained.totalRepos + ' repos trained):\n' + digest;
-      } else {
-        const tracker = await getGithubAiTrackerData(false);
-        if (tracker && Array.isArray(tracker.repos) && tracker.repos.length) {
-          const digest = tracker.repos.slice(0, 10).map(r =>
-            `- [${r.categoryLabel}] ${r.repo} (${r.stars.toLocaleString()}★): ${r.description}`
-          ).join('\n');
-          fullPrompt += '\n\nLive GitHub AI Tracker:\n' + digest;
-        }
+        systemPrompt += '\n\nNewman AI Trained GitHub Repository Knowledge (' + trained.totalRepos + ' repos trained):\n' + digest;
       }
     } catch (e) {}
   }
-  fullPrompt += '\n\nUser: ' + q;
-  fullPrompt += '\nNewman:';
 
-  // 4. Query Local Open LLM (Ollama / Local OpenAI) with live MCP tool context
+  const history = getSessionHistory(sessionId);
+  const messages = [...history, { role: 'user', content: q }];
+
+  const sendReply = (result) => {
+    appendSessionHistory(sessionId, q, result.answer);
+    return res.json({
+      ok: true,
+      answer: result.answer,
+      source: result.source,
+      model: result.model || result.source,
+      mode: isFinance ? 'nepse-quant-mcp' : 'universal-claude',
+      mcpToolsUsed,
+      mcpResults
+    });
+  };
+
+  // 4. Multi-Engine Claude-Class AI Pipeline:
+  //    Anthropic Claude -> Groq (Llama-3.3-70B) -> Google Gemini -> OpenRouter -> Local Ollama Chat -> Pollinations -> Live Knowledge
+  const claudeRes = await queryAnthropicClaude(systemPrompt, messages);
+  if (claudeRes) return sendReply(claudeRes);
+
+  const groqRes = await queryOpenAICompatibleCloud(
+    'https://api.groq.com/openai/v1/chat/completions',
+    String(process.env.GROQ_API_KEY || '').trim(),
+    process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    'groq-cloud',
+    systemPrompt,
+    messages
+  );
+  if (groqRes) return sendReply(groqRes);
+
+  const geminiRes = await queryGoogleGeminiCloud(systemPrompt, messages);
+  if (geminiRes) return sendReply(geminiRes);
+
+  const orRes = await queryOpenAICompatibleCloud(
+    'https://openrouter.ai/api/v1/chat/completions',
+    String(process.env.OPENROUTER_API_KEY || '').trim(),
+    process.env.OPENROUTER_MODEL || 'anthropic/claude-3.5-sonnet',
+    'openrouter-cloud',
+    systemPrompt,
+    messages,
+    { 'HTTP-Referer': 'https://nepse-floorsheet-viewer.onrender.com', 'X-Title': 'Newman AI' }
+  );
+  if (orRes) return sendReply(orRes);
+
+  const localRes = await queryLocalOllamaChat(systemPrompt, messages, openLlmUrl, openLlmModel, 90000);
+  if (localRes) return sendReply(localRes);
+
+  // 5. Fallback to Pollinations.ai (when within free rate limit)
   try {
-    const localRuntime = await queryLocalOpenLlmIfAvailable(fullPrompt, openLlmUrl, openLlmModel, 90000);
-    if (localRuntime && localRuntime.answer) {
-      return res.json({
-        ok: true,
-        answer: localRuntime.answer,
-        source: localRuntime.source,
-        model: localRuntime.model,
-        mcpToolsUsed,
-        mcpResults
-      });
+    const compactPrompt = `${systemPrompt.slice(0, 900)}\n\nUser: ${q}\nNewman:`;
+    const url = `https://text.pollinations.ai/${encodeURIComponent(compactPrompt.slice(0, 2200))}`;
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 12000);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Newman-AI-Backend/2.0' }, signal: ctrl.signal });
+    clearTimeout(tid);
+    if (r.ok) {
+      const answer = (await r.text()).trim();
+      if (answer && answer.length > 5 && !/Free limit reached/i.test(answer)) {
+        return sendReply({ answer, source: 'pollinations-cloud', model: 'pollinations' });
+      }
     }
   } catch (e) {}
 
-  // 5. Fallback to Pollinations.ai
-  try {
-    const encoded = encodeURIComponent(fullPrompt.slice(0, 2200));
-    const url = `https://text.pollinations.ai/${encoded}`;
-
-    const answer = await new Promise((resolve, reject) => {
-      const protocol = url.startsWith('https') ? https : http;
-      const chunks = [];
-      const request = protocol.get(url, {
-        headers: { 'User-Agent': 'Newman-AI-Backend/1.0' },
-        timeout: 12000
-      }, (resp) => {
-        if (resp.statusCode !== 200) {
-          reject(new Error(`HTTP ${resp.statusCode}`));
-          return;
-        }
-        resp.on('data', chunk => chunks.push(chunk));
-        resp.on('end', () => resolve(Buffer.concat(chunks).toString('utf8').trim()));
-      });
-      request.on('error', reject);
-      request.on('timeout', () => { request.destroy(); reject(new Error('timeout')); });
-    });
-
-    if (!answer || answer.length < 5) throw new Error('Empty response');
-    return res.json({ ok: true, answer, source: 'ai', mcpToolsUsed, mcpResults });
-
-  } catch (err) {
-    console.error('[Newman AI] Proxy error:', err.message);
-    const fallback = buildFallbackAnswer(q);
-    return res.json({ ok: true, answer: fallback, source: 'fallback', mcpToolsUsed, mcpResults });
+  // 6. Live Universal Knowledge Fallback (Math + Wikipedia + DuckDuckGo)
+  if (!isFinance) {
+    const knowRes = await queryUniversalKnowledgeFallback(q);
+    if (knowRes) return sendReply(knowRes);
   }
+
+  // 7. Structured Offline/Fallback Response
+  const fallback = isFinance
+    ? buildFallbackAnswer(q)
+    : `I couldn't reach a live cloud LLM right now to generate a full response for: **"${q}"**.\n\n**Tip for 24/7 Claude-grade answers on your Render cloud server:** Add any ONE free or paid API key in **Render Dashboard → Environment**:\n- \`GROQ_API_KEY\` (Free tier, Llama-3.3-70B — instant)\n- \`GEMINI_API_KEY\` (Free tier, Gemini 2.0 Flash)\n- \`ANTHROPIC_API_KEY\` (Official Claude Sonnet)\n- \`OPENROUTER_API_KEY\` (Claude / GPT / DeepSeek)\n\nLocally on your PC, Newman AI automatically uses your unlimited Ollama models (\`qwen2.5-coder:3b\`, \`qwen3.5:2b\`).`;
+  return res.json({ ok: true, answer: fallback, source: 'fallback', mode: isFinance ? 'nepse-quant-mcp' : 'universal-claude', mcpToolsUsed, mcpResults });
 });
 
 // ─── API: Autonomous Syndicate Committee Debate Proxy ──────────────────────────

@@ -876,13 +876,23 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'reset') {
+        await localJson('/api/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearHistory: true, sessionId: `tg_${chatId}` })
+        }, 10000);
+        await sendMessage(chatId, `🧹 <b>Newman AI conversation memory cleared.</b> Ask me any question!`);
+        return;
+      }
+
       if (action === 'ai') {
-        if (!param) { await sendMessage(chatId, 'Usage: <code>/ai Should I buy NABIL today?</code>'); return; }
-        await sendMessage(chatId, `🧠 <i>Asking Newman AI (Open LLM + MCP)…</i>`);
+        if (!param) { await sendMessage(chatId, 'Usage: <code>/ai Explain quantum computing</code> or just type any question directly!'); return; }
+        await sendMessage(chatId, `🧠 <i>Thinking (Newman AI)…</i>`);
         const d = await localJson('/api/ai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question: param, useMcp: true })
+          body: JSON.stringify({ question: param, useMcp: true, sessionId: `tg_${chatId}` })
         }, 95000);
         const tools = (d.mcpToolsUsed || []).length ? `\n<i>🔌 MCP: ${esc(d.mcpToolsUsed.join(', '))}</i>` : '';
         await sendMessage(chatId, `🤖 <b>Newman AI (${esc(d.model || d.source || 'AI')}):</b>\n${esc(d.answer || d.error || 'No reply')}${tools}`);
