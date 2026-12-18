@@ -42683,6 +42683,7 @@ window.openTelegramBotPanel = function() {
     h += '<div><b style="font-size:15px">🏛️ World-Class Pro Trader Command Desk</b> <span style="font-size:11.5px;color:var(--mu)">Session ' + esc(snap.date) + ' • ' + snap.totalStocks + ' Scrips • Turnover Rs ' + snap.totalTurnoverCr + ' Cr</span></div>';
     h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">';
     h += '<span style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;color:' + snap.regCol + ';border:1px solid ' + snap.regCol + ';background:color-mix(in srgb,' + snap.regCol + ' 14%,transparent)">REGIME: ' + esc(snap.regime) + ' • SIZE: ' + esc(snap.mult) + '</span>';
+    h += '<a href="' + wsApiBase() + '/api/nepse/live/export?format=csv" download style="text-decoration:none;padding:4px 9px;border-radius:8px;font-size:11px;font-weight:800;border:1px solid #10b981;color:#10b981;background:rgba(16,185,129,0.12)">📥 Export Live NEPSE CSV</a>';
     h += '<button class="cb" onclick="toggleProTraderDesk()" style="padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700">✕ Hide</button>';
     h += '</div></div>';
 

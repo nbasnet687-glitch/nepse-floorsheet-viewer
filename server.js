@@ -23,6 +23,7 @@ const floorsheetSync = require('./floorsheet_sync');
 const mcpServer      = require('./mcp_server');
 const { createTelegramBotService } = require('./telegram_bot');
 const algoTrainer = require('./algo_self_trainer');
+const nepseLive   = require('./nepse_live_extractor');
 const cors       = require('cors');
 const multer     = require('multer');
 const path       = require('path');
@@ -3926,6 +3927,53 @@ app.get('/api/market/sector-rotation', (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: Live NEPSE Market Data Extractor (JSON / CSV / TSV) ────────────────
+app.get('/api/nepse/live', async (req, res) => {
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const data = await nepseLive.getLiveNepseMarket(force);
+    const sym = String(req.query.sym || req.query.symbol || '').toUpperCase().trim();
+    const search = String(req.query.search || '').toLowerCase().trim();
+    if (sym) {
+      const stock = data.stocks.find(s => s.sym === sym) || null;
+      return res.json({
+        ok: !!stock,
+        source: data.source,
+        asOfDate: data.asOfDate,
+        tradeDate: data.tradeDate,
+        stock,
+        error: stock ? undefined : `Live quote not found for ${sym}`
+      });
+    }
+    if (search) {
+      const filtered = data.stocks.filter(s => s.sym.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
+      return res.json(Object.assign({}, data, { stocks: filtered, filteredCount: filtered.length }));
+    }
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/nepse/live/export', async (req, res) => {
+  try {
+    const fmt = String(req.query.format || 'csv').toLowerCase();
+    const data = await nepseLive.getLiveNepseMarket(true);
+    const dateTag = data.tradeDate || new Date().toISOString().slice(0, 10);
+    if (fmt === 'json') {
+      res.setHeader('Content-Disposition', `attachment; filename="nepse_live_${dateTag}.json"`);
+      return res.json(data);
+    }
+    const isTsv = fmt === 'tsv';
+    const body = nepseLive.toDelimitedTable(data.stocks, isTsv ? '\t' : ',');
+    res.setHeader('Content-Type', isTsv ? 'text/tab-separated-values; charset=utf-8' : 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="nepse_live_${dateTag}.${isTsv ? 'tsv' : 'csv'}"`);
+    res.send(body);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
   }
 });
 

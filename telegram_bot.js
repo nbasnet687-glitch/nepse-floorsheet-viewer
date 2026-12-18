@@ -39,6 +39,7 @@ const BOT_COMMANDS = [
   { command: 'scan',      description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
   { command: 'watchlist', description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
   { command: 'news',      description: 'Latest stock news & sentiment (/news NABIL)' },
+  { command: 'live',      description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
   { command: 'algo',      description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
   { command: 'train',     description: 'Run new self-training evolution cycle (/train NABIL)' },
   { command: 'ai',        description: 'Ask Newman AI (Claude-style universal assistant)' },
@@ -875,6 +876,47 @@ function createTelegramBotService(deps = {}) {
           `${i + 1}. [${esc(a.sentiment)}] ${esc(a.title)} (${esc(a.source || '')})`
         ).join('\n');
         await sendMessage(chatId, `📰 <b>${esc(sym)} News (${esc(d.sentimentSummary?.overall || 'NEUTRAL')})</b>\n${arts || 'No recent headlines found.'}`, stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'live') {
+        const sym = String(param || '').trim().toUpperCase().split(/\s+/)[0];
+        if (sym) {
+          const d = await localJson(`/api/nepse/live?sym=${encodeURIComponent(sym)}&force=1`, {}, 15000);
+          if (!d || !d.ok || !d.stock) {
+            await sendMessage(chatId, `❌ ${esc(d?.error || `No live NEPSE quote found for ${sym}`)}`);
+            return;
+          }
+          const s = d.stock;
+          const em = s.pct > 0 ? '🟢' : (s.pct < 0 ? '🔴' : '⚪');
+          await sendMessage(chatId, [
+            `⚡ <b>LIVE NEPSE Quote — ${esc(s.sym)}</b>`,
+            `🏢 ${esc(s.name)}`,
+            `${em} LTP: <b>Rs ${s.ltp}</b> (${s.change >= 0 ? '+' : ''}${s.change} / <b>${s.pct >= 0 ? '+' : ''}${s.pct}%</b>)`,
+            `OHLC: O ${s.open} • H ${s.high} • L ${s.low} • Prev ${s.prevClose}`,
+            `Volume: <b>${Number(s.volume || 0).toLocaleString()}</b> sh (LTV ${s.ltv}) | Turn: <b>Rs ${s.turnoverCr} Cr</b>`,
+            `🕒 ${esc(d.asOfDate)} • ${esc(d.source)}`
+          ].join('\n'), stockInlineButtons(s.sym));
+          return;
+        }
+        const d = await localJson('/api/nepse/live?force=1', {}, 15000);
+        if (!d || !d.ok) { await sendMessage(chatId, `❌ ${esc(d?.error || 'Live feed unavailable')}`); return; }
+        const sm = d.summary || {};
+        const gainers = (d.topGainers || []).slice(0, 4).map(x => `🟢 <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%)`).join('\n');
+        const losers = (d.topLosers || []).slice(0, 3).map(x => `🔴 <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct}%)`).join('\n');
+        const turn = (d.topTurnover || []).slice(0, 3).map(x => `💰 <b>${esc(x.sym)}</b> Rs ${x.turnoverCr} Cr (${x.pct >= 0 ? '+' : ''}${x.pct}%)`).join('\n');
+        await sendMessage(chatId, [
+          `⚡ <b>LIVE NEPSE Market Extractor</b>`,
+          `🕒 ${esc(d.asOfDate)}`,
+          `📊 Scrips: <b>${sm.totalStocks}</b> | Turnover: <b>Rs ${sm.totalTurnoverCr} Cr</b>`,
+          `📈 Adv: <b>${sm.advances}</b> (${sm.breadthPct}%) | 📉 Dec: <b>${sm.declines}</b> | ➖ Unch: ${sm.unchanged}`,
+          `\n<b>Top Gainers:</b>\n${gainers}`,
+          `\n<b>Top Losers:</b>\n${losers}`,
+          `\n<b>Top Turnover:</b>\n${turn}`,
+          `\n<i>Check any stock live: <code>/live NABIL</code></i>`
+        ].join('\n'), {
+          reply_markup: { inline_keyboard: [[{ text: '🔄 Refresh Live', callback_data: 'live:' }, { text: '🧭 Sectors', callback_data: 'sector:' }]] }
+        });
         return;
       }
 
