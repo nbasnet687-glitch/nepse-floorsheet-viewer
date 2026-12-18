@@ -415,8 +415,8 @@ async function queryLocalOllamaChat(systemPrompt, messages, openLlmUrl = '', ope
   const probe = await probeLocalOpenLlm(openLlmUrl);
   if (!probe.online || !probe.models.length) return null;
   const preferred =
-    probe.models.find(m => /qwen2\.5-coder:3b|qwen3\.5:2b|llama3|mistral|gemma/i.test(m)) ||
     probe.models.find(m => /qwen2\.5-coder:1\.5b/i.test(m)) ||
+    probe.models.find(m => /qwen3\.5:2b|qwen2\.5-coder:3b|llama3|mistral|gemma/i.test(m)) ||
     probe.models[0];
   const model = openLlmModel || preferred;
   const ctrl = new AbortController();
@@ -430,7 +430,7 @@ async function queryLocalOllamaChat(systemPrompt, messages, openLlmUrl = '', ope
         stream: false,
         think: false,
         keep_alive: '30m',
-        options: { num_predict: 950, temperature: 0.45 },
+        options: { num_predict: 480, temperature: 0.45 },
         messages: [{ role: 'system', content: systemPrompt }, ...messages]
       }),
       signal: ctrl.signal
