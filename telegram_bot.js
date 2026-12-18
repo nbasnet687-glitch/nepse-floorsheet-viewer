@@ -30,6 +30,8 @@ const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
   { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
   { command: 'sector',      description: 'Sector Rotation Chart: Leading, Improving & Lagging sectors' },
+  { command: 'holding',     description: 'ShareHub-style Broker Holding by Stock (/holding NABIL 30)' },
+  { command: 'broker',      description: 'Broker Portfolio Holdings by Broker # (/broker 58)' },
   { command: 'chart',       description: 'Candlestick Chart + SMA20/EMA50 & Entry/Exit (/chart NABIL)' },
   { command: 'live',        description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
   { command: 'algo',        description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
@@ -233,13 +235,13 @@ function createTelegramBotService(deps = {}) {
       reply_markup: {
         inline_keyboard: [
           [
+            { text: `🏦 Holding ${s}`, callback_data: `holding:${s}` },
             { text: `🏛️ Fund ${s}`, callback_data: `fundamental:${s}` },
-            { text: `📊 Chart ${s}`, callback_data: `chart:${s}` },
-            { text: `🤖 Algo ${s}`, callback_data: `algo:${s}` }
+            { text: `📊 Chart ${s}`, callback_data: `chart:${s}` }
           ],
           [
+            { text: `🤖 Algo ${s}`, callback_data: `algo:${s}` },
             { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` },
-            { text: `📰 News ${s}`, callback_data: `news:${s}` },
             { text: `🧭 Sectors`, callback_data: `sector:` }
           ]
         ]
@@ -775,6 +777,133 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'holding' || action === 'holdings') {
+        const parts = String(param || 'NABIL').trim().split(/\s+/);
+        const sym = (parts[0] || 'NABIL').toUpperCase();
+        const days = parts[1] || '30';
+        const d = await localJson(`/api/broker/holding?sym=${encodeURIComponent(sym)}&days=${encodeURIComponent(days)}`, {}, 20000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || `No broker holding data for ${sym}`)}`);
+          return;
+        }
+        const acc = (d.topAccumulators || []).slice(0, 8);
+        const dist = (d.topDistributors || []).slice(0, 6);
+        const sm = d.summary || {};
+
+        // ShareHub-style diverging horizontal bar chart (Top 6 Buyers vs Top 6 Sellers)
+        const chartItems = [...acc.slice(0, 6), ...dist.slice(0, 6)];
+        const chartCfg = {
+          type: 'bar',
+          data: {
+            labels: chartItems.map(b => `#${b.brokerNo} ${String(b.brokerName || '').slice(0, 16)}`),
+            datasets: [{
+              label: 'Net Holding Qty (Green = Accumulating, Red = Distributing)',
+              data: chartItems.map(b => b.netQty),
+              backgroundColor: chartItems.map(b => (b.netQty >= 0 ? '#22c55e' : '#ef4444')),
+              borderRadius: 4
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            layout: { padding: { top: 8, right: 16, bottom: 8, left: 8 } },
+            plugins: {
+              title: {
+                display: true,
+                text: `${sym} Broker Holding (${d.sessionsScanned}D: ${d.fromDate} → ${d.toDate}) | LTP Rs ${d.ltp}`,
+                color: '#f8fafc',
+                font: { size: 15, weight: 'bold' }
+              },
+              legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+            },
+            scales: {
+              x: { ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.14)' } },
+              y: { ticks: { color: '#f1f5f9', font: { size: 11, weight: 'bold' } }, grid: { display: false } }
+            }
+          }
+        };
+
+        const accLines = acc.map((b, i) =>
+          `${i + 1}. 🟢 <b>#${esc(b.brokerNo)}</b> (${esc(String(b.brokerName || '').slice(0, 20))}): Net <b>+${b.netQty.toLocaleString()}</b> sh | Avg Rs ${b.buyAvg} | Val <b>${b.holdingValueCr}Cr</b> | P&amp;L ${b.unrealizedPnlPct >= 0 ? '+' : ''}${b.unrealizedPnlPct}%`
+        ).join('\n');
+        const distLines = dist.map((b, i) =>
+          `${i + 1}. 🔴 <b>#${esc(b.brokerNo)}</b> (${esc(String(b.brokerName || '').slice(0, 20))}): Net <b>${b.netQty.toLocaleString()}</b> sh | SellAvg Rs ${b.sellAvg} | Val ${b.holdingValueCr}Cr`
+        ).join('\n');
+
+        const detailMsg = [
+          `🏦 <b>${esc(sym)} — ShareHub-Style Broker Holding</b>`,
+          `📅 Window: <b>${d.sessionsScanned} sessions</b> (${esc(d.fromDate)} → ${esc(d.toDate)}) | LTP: <b>Rs ${d.ltp}</b>`,
+          `⚖️ Verdict: <b>${esc(sm.verdict || '')}</b> (Top-5 Ratio: ${sm.concentrationRatio}x)`,
+          `📦 Total Traded: <b>${Number(sm.totalTradedQty || 0).toLocaleString()}</b> sh (Rs ${sm.totalTradedCr} Cr • ${sm.uniqueBrokers} brokers)`,
+          ``,
+          `<b>🟢 Top Net Accumulating Brokers (Holding Long):</b>`,
+          accLines || 'None',
+          ``,
+          `<b>🔴 Top Net Distributing Brokers (Selling Down):</b>`,
+          distLines || 'None',
+          ``,
+          `<i>Inspect any broker's full portfolio: <code>/broker ${esc(acc[0]?.brokerNo || '58')}</code></i>`
+        ].join('\n');
+
+        const topB = acc[0]?.brokerNo || '58';
+        const holdKb = {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '7D', callback_data: `holding:${sym} 7` },
+                { text: '15D', callback_data: `holding:${sym} 15` },
+                { text: '30D', callback_data: `holding:${sym} 30` },
+                { text: 'All', callback_data: `holding:${sym} all` }
+              ],
+              [
+                { text: `🏦 Broker #${topB} Portfolio`, callback_data: `broker:${topB}` },
+                { text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` },
+                { text: `🏛️ Fund ${sym}`, callback_data: `fundamental:${sym}` }
+              ]
+            ]
+          }
+        };
+
+        try {
+          const png = await renderQuickChartPng(chartCfg, 960, 520, '3');
+          await sendPhoto(chatId, png, `${sym}_broker_holding_${d.sessionsScanned}d.png`, `🏦 <b>${esc(sym)} Broker Holding Chart</b> (${d.sessionsScanned}D • ${esc(sm.verdict || '')})`);
+        } catch (imgErr) {}
+        await sendMessage(chatId, detailMsg, holdKb);
+        return;
+      }
+
+      if (action === 'broker') {
+        const parts = String(param || '58').trim().split(/\s+/);
+        const bNo = parts[0].replace(/^#/, '');
+        const days = parts[1] || '30';
+        const d = await localJson(`/api/broker/holding?broker=${encodeURIComponent(bNo)}&days=${encodeURIComponent(days)}`, {}, 20000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || `No holdings found for Broker #${bNo}`)}`);
+          return;
+        }
+        const holds = (d.topHoldings || []).slice(0, 10).map((x, i) =>
+          `${i + 1}. 🟢 <b>${esc(x.sym)}</b>: Net <b>+${x.netQty.toLocaleString()}</b> sh | Avg Rs ${x.buyAvg} (LTP ${x.ltp}) | Val <b>${x.holdingValueCr}Cr</b> | P&amp;L ${x.unrealizedPnlPct >= 0 ? '+' : ''}${x.unrealizedPnlPct}%`
+        ).join('\n');
+        const solds = (d.topSold || []).slice(0, 5).map((x, i) =>
+          `${i + 1}. 🔴 <b>${esc(x.sym)}</b>: Net <b>${x.netQty.toLocaleString()}</b> sh | SellAvg Rs ${x.sellAvg} | Val ${x.holdingValueCr}Cr`
+        ).join('\n');
+        const top3 = (d.topHoldings || []).slice(0, 3).map(x => x.sym);
+        const kb = [];
+        if (top3.length) {
+          kb.push(top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })));
+          kb.push(top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })));
+        }
+        await sendMessage(chatId, [
+          `🏦 <b>Broker #${esc(d.brokerNo)} — ${esc(d.brokerName)}</b>`,
+          `📅 ${d.sessionsScanned} sessions (${esc(d.fromDate)} → ${esc(d.toDate)})`,
+          `💰 Buy: Rs ${d.totalBuyCr} Cr | Sell: Rs ${d.totalSellCr} Cr | Net Flow: <b>${d.netFlowCr >= 0 ? '+' : ''}${d.netFlowCr} Cr</b>`,
+          ``,
+          `<b>🟢 Top Accumulated Stock Holdings:</b>`,
+          holds || 'None',
+          solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : ''
+        ].filter(Boolean).join('\n'), kb.length ? { reply_markup: { inline_keyboard: kb } } : {});
+        return;
+      }
+
       if (action === 'fundamental' || action === 'fund') {
         const sym = (param || 'NABIL').toUpperCase().split(/\s+/)[0];
         const [d, liveRes] = await Promise.all([
@@ -1190,6 +1319,14 @@ function createTelegramBotService(deps = {}) {
       const cmd = parts[0].slice(1).toLowerCase().split('@')[0];
       const rest = parts.slice(1).join(' ').trim();
       return dispatchAction(chatId, cmd, rest);
+    }
+
+    // Direct "broker 58" or "holding NABIL" shortcut
+    if (/^broker\s+#?\d+/i.test(raw)) {
+      return dispatchAction(chatId, 'broker', raw.replace(/^broker\s+/i, '').trim());
+    }
+    if (/^holding\s+[A-Za-z0-9]+/i.test(raw)) {
+      return dispatchAction(chatId, 'holding', raw.replace(/^holding\s+/i, '').trim());
     }
 
     // Direct sector name shortcut (e.g. typing "hydro", "commercial banks", "finance", "microfinance", "life insurance")

@@ -4020,6 +4020,220 @@ app.get('/api/market/sector-stocks', async (req, res) => {
   }
 });
 
+// ─── API: ShareHub-Style Multi-Day Broker Holding Analysis (By Stock or Broker #) ─
+function parseBrokerKey(rawKey) {
+  const str = String(rawKey || '').trim();
+  const pipe = str.lastIndexOf('|');
+  if (pipe >= 0) {
+    const name = str.slice(0, pipe).trim();
+    const no = str.slice(pipe + 1).trim();
+    return { no: no || str, name: name || `Broker #${no}` };
+  }
+  return { no: str, name: `Broker #${str}` };
+}
+
+app.get('/api/broker/holding', (req, res) => {
+  try {
+    const sym = String(req.query.sym || req.query.symbol || '').toUpperCase().trim();
+    const brokerQuery = String(req.query.broker || '').trim();
+    const daysParam = String(req.query.days || '30').toLowerCase();
+    const allDates = getSyncedDatesList();
+    if (!allDates.length) {
+      return res.status(404).json({ ok: false, error: 'No synced floorsheet sessions available.' });
+    }
+    const maxDays = daysParam === 'all' ? allDates.length : Math.max(1, Math.min(allDates.length, parseInt(daysParam, 10) || 30));
+    const dates = allDates.slice(-maxDays);
+    const fromDate = dates[0];
+    const toDate = dates[dates.length - 1];
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+    // Mode B: Broker Portfolio Holding (what stocks Broker #58 is holding/accumulating)
+    if (brokerQuery) {
+      const bClean = brokerQuery.replace(/^#/, '').trim();
+      let resolvedName = `Broker #${bClean}`;
+      const byStock = {};
+      let totalBuyAmt = 0, totalSellAmt = 0;
+
+      for (const d of dates) {
+        const loaded = floorsheetSync.loadDay(d, false);
+        const stocks = loaded?.dayData?.stocks || [];
+        for (const s of stocks) {
+          const ticker = String(s.sym || '').toUpperCase();
+          if (!ticker) continue;
+          let matched = false;
+          const ensure = () => {
+            if (!byStock[ticker]) {
+              byStock[ticker] = { sym: ticker, name: s.name || ticker, ltp: Number(s.ltp || 0), buyQty: 0, buyAmt: 0, sellQty: 0, sellAmt: 0 };
+            }
+            if (Number(s.ltp || 0) > 0) byStock[ticker].ltp = Number(s.ltp);
+            return byStock[ticker];
+          };
+          for (const [k, v] of Object.entries(s.B || {})) {
+            const p = parseBrokerKey(k);
+            if (p.no === bClean || p.name.toLowerCase().includes(bClean.toLowerCase())) {
+              resolvedName = p.name;
+              const qty = Array.isArray(v) ? Number(v[0] || 0) : 0;
+              const amt = Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+              const rec = ensure();
+              rec.buyQty += qty; rec.buyAmt += amt; totalBuyAmt += amt;
+              matched = true;
+            }
+          }
+          for (const [k, v] of Object.entries(s.S || {})) {
+            const p = parseBrokerKey(k);
+            if (p.no === bClean || p.name.toLowerCase().includes(bClean.toLowerCase())) {
+              resolvedName = p.name;
+              const qty = Array.isArray(v) ? Number(v[0] || 0) : 0;
+              const amt = Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+              const rec = ensure();
+              rec.sellQty += qty; rec.sellAmt += amt; totalSellAmt += amt;
+              matched = true;
+            }
+          }
+          void matched;
+        }
+      }
+
+      const items = Object.values(byStock).map(x => {
+        const netQty = Math.round(x.buyQty - x.sellQty);
+        const buyAvg = x.buyQty > 0 ? r2(x.buyAmt / x.buyQty) : 0;
+        const sellAvg = x.sellQty > 0 ? r2(x.sellAmt / x.sellQty) : 0;
+        const holdingValue = r2(netQty * x.ltp);
+        const holdingValueCr = r2(holdingValue / 1e7);
+        const unrealizedPnlPct = (netQty > 0 && buyAvg > 0 && x.ltp > 0) ? r2(((x.ltp - buyAvg) / buyAvg) * 100) : 0;
+        return {
+          sym: x.sym,
+          name: x.name,
+          ltp: r2(x.ltp),
+          buyQty: Math.round(x.buyQty),
+          sellQty: Math.round(x.sellQty),
+          netQty,
+          buyAvg,
+          sellAvg,
+          buyAmtCr: r2(x.buyAmt / 1e7),
+          sellAmtCr: r2(x.sellAmt / 1e7),
+          holdingValue,
+          holdingValueCr,
+          unrealizedPnlPct
+        };
+      });
+
+      const topHoldings = items.filter(x => x.netQty > 0).sort((a, b) => b.holdingValue - a.holdingValue).slice(0, 20);
+      const topSold = items.filter(x => x.netQty < 0).sort((a, b) => a.holdingValue - b.holdingValue).slice(0, 15);
+
+      return res.json({
+        ok: true,
+        mode: 'broker',
+        brokerNo: bClean,
+        brokerName: resolvedName,
+        fromDate,
+        toDate,
+        sessionsScanned: dates.length,
+        totalBuyCr: r2(totalBuyAmt / 1e7),
+        totalSellCr: r2(totalSellAmt / 1e7),
+        netFlowCr: r2((totalBuyAmt - totalSellAmt) / 1e7),
+        topHoldings,
+        topSold
+      });
+    }
+
+    // Mode A: Stock Broker Holding (ShareHub style — who is holding/accumulating NABIL)
+    const ticker = sym || 'NABIL';
+    const byBroker = {};
+    let latestLtp = 0, companyName = ticker, totalTradedQty = 0, totalTradedAmt = 0;
+
+    for (const d of dates) {
+      const loaded = floorsheetSync.loadDay(d, false);
+      const st = (loaded?.dayData?.stocks || []).find(x => String(x.sym || '').toUpperCase() === ticker);
+      if (!st) continue;
+      if (Number(st.ltp || 0) > 0) latestLtp = Number(st.ltp);
+      if (st.name) companyName = st.name;
+      totalTradedQty += Number(st.qty || 0);
+      totalTradedAmt += Number(st.amt || 0);
+
+      for (const [k, v] of Object.entries(st.B || {})) {
+        const p = parseBrokerKey(k);
+        if (!byBroker[p.no]) byBroker[p.no] = { brokerNo: p.no, brokerName: p.name, buyQty: 0, buyAmt: 0, sellQty: 0, sellAmt: 0 };
+        byBroker[p.no].buyQty += Array.isArray(v) ? Number(v[0] || 0) : 0;
+        byBroker[p.no].buyAmt += Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+      }
+      for (const [k, v] of Object.entries(st.S || {})) {
+        const p = parseBrokerKey(k);
+        if (!byBroker[p.no]) byBroker[p.no] = { brokerNo: p.no, brokerName: p.name, buyQty: 0, buyAmt: 0, sellQty: 0, sellAmt: 0 };
+        byBroker[p.no].sellQty += Array.isArray(v) ? Number(v[0] || 0) : 0;
+        byBroker[p.no].sellAmt += Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+      }
+    }
+
+    const allBrokers = Object.values(byBroker).map(b => {
+      const netQty = Math.round(b.buyQty - b.sellQty);
+      const buyAvg = b.buyQty > 0 ? r2(b.buyAmt / b.buyQty) : 0;
+      const sellAvg = b.sellQty > 0 ? r2(b.sellAmt / b.sellQty) : 0;
+      const holdingValue = r2(netQty * latestLtp);
+      const holdingValueCr = r2(holdingValue / 1e7);
+      const sharePct = totalTradedQty > 0 ? r2((Math.abs(netQty) / totalTradedQty) * 100) : 0;
+      const unrealizedPnlPct = (netQty > 0 && buyAvg > 0 && latestLtp > 0) ? r2(((latestLtp - buyAvg) / buyAvg) * 100) : 0;
+      return {
+        brokerNo: b.brokerNo,
+        brokerName: b.brokerName,
+        buyQty: Math.round(b.buyQty),
+        sellQty: Math.round(b.sellQty),
+        netQty,
+        buyAvg,
+        sellAvg,
+        buyAmtCr: r2(b.buyAmt / 1e7),
+        sellAmtCr: r2(b.sellAmt / 1e7),
+        holdingValue,
+        holdingValueCr,
+        sharePct,
+        unrealizedPnlPct
+      };
+    });
+
+    if (!allBrokers.length) {
+      return res.status(404).json({ ok: false, error: `No floorsheet broker holding data found for ${ticker}` });
+    }
+
+    const topAccumulators = allBrokers.filter(b => b.netQty > 0).sort((a, b) => b.netQty - a.netQty).slice(0, 15);
+    const topDistributors = allBrokers.filter(b => b.netQty < 0).sort((a, b) => a.netQty - b.netQty).slice(0, 15);
+    const top5AccQty = topAccumulators.slice(0, 5).reduce((s, b) => s + b.netQty, 0);
+    const top5DistQty = Math.abs(topDistributors.slice(0, 5).reduce((s, b) => s + b.netQty, 0));
+    const netTop5Diff = top5AccQty - top5DistQty;
+    const concentrationRatio = top5DistQty > 0 ? r2(top5AccQty / top5DistQty) : 2.0;
+
+    let verdict = '🟡 BALANCED / ROTATIONAL';
+    if (concentrationRatio >= 1.35) verdict = '🟢 STRONG SMART-MONEY ACCUMULATION';
+    else if (concentrationRatio >= 1.10) verdict = '🔵 MODERATE ACCUMULATION';
+    else if (concentrationRatio <= 0.72) verdict = '🔴 HEAVY INSTITUTIONAL DISTRIBUTION';
+    else if (concentrationRatio <= 0.90) verdict = '🟠 MILD DISTRIBUTION';
+
+    res.json({
+      ok: true,
+      mode: 'stock',
+      sym: ticker,
+      companyName,
+      ltp: r2(latestLtp),
+      fromDate,
+      toDate,
+      sessionsScanned: dates.length,
+      summary: {
+        totalTradedQty: Math.round(totalTradedQty),
+        totalTradedCr: r2(totalTradedAmt / 1e7),
+        uniqueBrokers: allBrokers.length,
+        top5AccQty,
+        top5DistQty,
+        netTop5Diff,
+        concentrationRatio,
+        verdict
+      },
+      topAccumulators,
+      topDistributors
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ─── API: Live NEPSE Market Data Extractor (JSON / CSV / TSV) ────────────────
 app.get('/api/nepse/live', async (req, res) => {
   try {
