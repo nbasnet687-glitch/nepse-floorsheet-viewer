@@ -4032,19 +4032,62 @@ function parseBrokerKey(rawKey) {
   return { no: str, name: `Broker #${str}` };
 }
 
+function resolveHoldingDates(allDates, daysParam, fromParam, toParam) {
+  if (!allDates.length) return { dates: [], label: '0D' };
+  const fromStr = /^\d{4}-\d{2}-\d{2}$/.test(String(fromParam || '').trim()) ? String(fromParam).trim() : '';
+  const toStr   = /^\d{4}-\d{2}-\d{2}$/.test(String(toParam || '').trim()) ? String(toParam).trim() : '';
+  if (fromStr || toStr) {
+    const lo = fromStr || allDates[0];
+    const hi = toStr || allDates[allDates.length - 1];
+    const filtered = allDates.filter(d => d >= lo && d <= hi);
+    return { dates: filtered, label: `Custom (${lo} → ${hi})` };
+  }
+  const tok = String(daysParam || '30d').toLowerCase().trim();
+  if (tok === 'all') return { dates: allDates, label: 'All' };
+  if (tok === '1' || tok === '1d') return { dates: allDates.slice(-1), label: '1D' };
+
+  const calDaysMap = {
+    '7': 7, '7d': 7,
+    '15': 15, '15d': 15,
+    '30': 30, '30d': 30,
+    '1m': 31, '3m': 92, '6m': 183, '1y': 366
+  };
+  const labelMap = {
+    '7': '7D', '7d': '7D',
+    '15': '15D', '15d': '15D',
+    '30': '30D', '30d': '30D',
+    '1m': '1M', '3m': '3M', '6m': '6M', '1y': '1Y'
+  };
+  const calDays = calDaysMap[tok] || parseInt(tok, 10) || 30;
+  const label = labelMap[tok] || `${calDays}D`;
+  const latestMs = Date.parse(allDates[allDates.length - 1] + 'T00:00:00Z');
+  if (!Number.isFinite(latestMs)) {
+    return { dates: allDates.slice(-Math.min(allDates.length, calDays)), label };
+  }
+  const cutoffIso = new Date(latestMs - (calDays - 1) * 86400000).toISOString().slice(0, 10);
+  const filtered = allDates.filter(d => d >= cutoffIso);
+  return { dates: filtered.length ? filtered : allDates.slice(-1), label };
+}
+
 app.get('/api/broker/holding', (req, res) => {
   try {
     const sym = String(req.query.sym || req.query.symbol || '').toUpperCase().trim();
     const brokerQuery = String(req.query.broker || '').trim();
-    const daysParam = String(req.query.days || '30').toLowerCase();
+    const daysParam = String(req.query.days || req.query.period || '30d').toLowerCase();
+    const fromParam = String(req.query.from || '').trim();
+    const toParam = String(req.query.to || '').trim();
     const allDates = getSyncedDatesList();
     if (!allDates.length) {
       return res.status(404).json({ ok: false, error: 'No synced floorsheet sessions available.' });
     }
-    const maxDays = daysParam === 'all' ? allDates.length : Math.max(1, Math.min(allDates.length, parseInt(daysParam, 10) || 30));
-    const dates = allDates.slice(-maxDays);
+    const resolved = resolveHoldingDates(allDates, daysParam, fromParam, toParam);
+    const dates = resolved.dates;
+    if (!dates.length) {
+      return res.status(404).json({ ok: false, error: `No synced floorsheet sessions found in range ${resolved.label} (available: ${allDates[0]} → ${allDates[allDates.length - 1]}).` });
+    }
     const fromDate = dates[0];
     const toDate = dates[dates.length - 1];
+    const periodLabel = resolved.label;
     const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
     // Mode B: Broker Portfolio Holding (what stocks Broker #58 is holding/accumulating)
@@ -4126,8 +4169,10 @@ app.get('/api/broker/holding', (req, res) => {
         mode: 'broker',
         brokerNo: bClean,
         brokerName: resolvedName,
+        periodLabel,
         fromDate,
         toDate,
+        availableRange: `${allDates[0]} → ${allDates[allDates.length - 1]}`,
         sessionsScanned: dates.length,
         totalBuyCr: r2(totalBuyAmt / 1e7),
         totalSellCr: r2(totalSellAmt / 1e7),
@@ -4213,8 +4258,10 @@ app.get('/api/broker/holding', (req, res) => {
       sym: ticker,
       companyName,
       ltp: r2(latestLtp),
+      periodLabel,
       fromDate,
       toDate,
+      availableRange: `${allDates[0]} → ${allDates[allDates.length - 1]}`,
       sessionsScanned: dates.length,
       summary: {
         totalTradedQty: Math.round(totalTradedQty),
@@ -4231,6 +4278,170 @@ app.get('/api/broker/holding', (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: CAN SLIM Institutional Pocket Pivot & Breakout Detector + Telegram Alert ─
+const CANSLIM_NOTIFIED_TODAY = new Set();
+
+function scanCanSlimSignals(limit = 12) {
+  const allDates = getSyncedDatesList();
+  if (allDates.length < 3) return { ok: false, error: 'Need at least 3 synced floorsheet sessions for CAN SLIM detection.' };
+  const windowDates = allDates.slice(-22);
+  const latestDate = windowDates[windowDates.length - 1];
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  // Build per-symbol multi-day history from synced floorsheets
+  const hist = {};
+  for (const d of windowDates) {
+    const loaded = floorsheetSync.loadDay(d, false);
+    for (const s of (loaded?.dayData?.stocks || [])) {
+      const sym = String(s.sym || '').toUpperCase();
+      if (!sym) continue;
+      if (!hist[sym]) hist[sym] = [];
+      const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+      const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+      const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
+      const amt = Number(s.amt || 0);
+      hist[sym].push({
+        date: d,
+        name: s.name || sym,
+        ltp: Number(s.ltp || 0),
+        open: Number(s.open || s.ltp || 0),
+        hi: Number(s.hi || s.ltp || 0),
+        lo: Number(s.lo || s.ltp || 0),
+        pct: Number(s.pct || 0),
+        qty: Number(s.qty || 0),
+        amt,
+        flowPct: amt > 0 ? r2((top3Net / amt) * 100) : 0
+      });
+    }
+  }
+
+  const hits = [];
+  for (const [sym, bars] of Object.entries(hist)) {
+    const last = bars[bars.length - 1];
+    if (!last || last.date !== latestDate || last.ltp <= 0 || last.amt < 1500000) continue; // min Rs 15 Lakh liquidity
+    const prior = bars.slice(0, -1);
+    if (prior.length < 3) continue;
+
+    const avgClose = bars.reduce((s, x) => s + x.ltp, 0) / bars.length;
+    const avgVol = prior.reduce((s, x) => s + x.qty, 0) / prior.length;
+    const rvol = avgVol > 0 ? r2(last.qty / avgVol) : 1;
+    const maxPriorHigh = Math.max(...prior.map(x => x.hi || x.ltp));
+    const prior10 = prior.slice(-10);
+    const maxDownVol10 = Math.max(0, ...prior10.filter(x => x.pct < 0 || x.ltp < x.open).map(x => x.qty));
+
+    const isUpDay = last.pct > 0.3 || (last.ltp > last.open && last.pct >= 0);
+    const isPocketPivot = isUpDay && last.qty > maxDownVol10 && last.ltp >= avgClose * 0.99 && rvol >= 1.15;
+    const isBreakout = isUpDay && last.ltp >= maxPriorHigh * 0.995 && rvol >= 1.25;
+    const hasInstitutionalFlow = last.flowPct >= 2;
+
+    if (!isPocketPivot && !isBreakout) continue;
+
+    let score = 60;
+    if (isPocketPivot) score += 15;
+    if (isBreakout) score += 12;
+    if (hasInstitutionalFlow) score += 10;
+    if (rvol >= 1.5) score += 5;
+    if (last.ltp > avgClose) score += 3;
+    score = Math.min(99, score);
+
+    const setup = (isPocketPivot && isBreakout)
+      ? '⚡ CAN SLIM Pocket Pivot + Breakout'
+      : (isPocketPivot ? '⚡ CAN SLIM Institutional Pocket Pivot' : '🚀 CAN SLIM High-Volume Breakout');
+
+    hits.push({
+      sym,
+      name: last.name,
+      date: latestDate,
+      setup,
+      score,
+      ltp: r2(last.ltp),
+      pct: r2(last.pct),
+      rvol,
+      turnoverCr: r2(last.amt / 1e7),
+      brokerFlowPct: last.flowPct,
+      entryPrice: r2(last.ltp),
+      stopLoss: r2(last.ltp * 0.93),     // O'Neil classic 7% max stop-loss rule
+      target1: r2(last.ltp * 1.12),      // +12% first swing scale
+      target2: r2(last.ltp * 1.20)       // +20% O'Neil profit-taking rule
+    });
+  }
+
+  hits.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
+  return { ok: true, sessionDate: latestDate, count: hits.length, signals: hits.slice(0, limit) };
+}
+
+app.get('/api/scanner/canslim', (req, res) => {
+  try {
+    const limit = Math.max(1, Math.min(30, parseInt(req.query.limit, 10) || 12));
+    res.json(scanCanSlimSignals(limit));
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/telegram/notify-canslim', async (req, res) => {
+  try {
+    const { sym, setup, ltp, pct, rvol, stopLoss, target1, force = false } = req.body || {};
+    const todayTag = new Date().toISOString().slice(0, 10);
+
+    // If a specific stock was detected in the chart, send a single-stock CAN SLIM alert (deduped per day unless force=true)
+    if (sym) {
+      const ticker = String(sym).toUpperCase().trim();
+      const dedupeKey = `${todayTag}:${ticker}`;
+      if (!force && CANSLIM_NOTIFIED_TODAY.has(dedupeKey)) {
+        return res.json({ ok: true, skipped: true, reason: 'Already notified today for ' + ticker });
+      }
+      CANSLIM_NOTIFIED_TODAY.add(dedupeKey);
+      const px = Number(ltp || 0);
+      const sl = stopLoss || (px > 0 ? Math.round(px * 0.93 * 100) / 100 : '-');
+      const t1 = target1 || (px > 0 ? Math.round(px * 1.12 * 100) / 100 : '-');
+      const t2 = px > 0 ? Math.round(px * 1.20 * 100) / 100 : '-';
+      await telegramBot.sendMessage(null, [
+        `🚨 <b>CAN SLIM ALERT DETECTED ON CHART — ${ticker}</b>`,
+        `⚡ Pattern: <b>${setup || 'CAN SLIM Institutional Pocket Pivot'}</b>`,
+        `💰 Entry/LTP: <b>Rs ${px || '-'}</b>${pct != null ? ` (${pct >= 0 ? '+' : ''}${pct}%)` : ''}${rvol ? ` | Vol: <b>${rvol}x</b>` : ''}`,
+        `🎯 O'Neil Targets: T1 <b>Rs ${t1}</b> (+12%) | T2 <b>Rs ${t2}</b> (+20%)`,
+        `🛑 Hard Stop (-7% O'Neil Rule): <b>Rs ${sl}</b>`
+      ].join('\n'), {
+        reply_markup: {
+          inline_keyboard: [[
+            { text: `📊 Chart ${ticker}`, callback_data: `chart:${ticker}` },
+            { text: `🏦 Holding ${ticker}`, callback_data: `holding:${ticker}` },
+            { text: `🏛️ Fund ${ticker}`, callback_data: `fundamental:${ticker}` }
+          ]]
+        }
+      });
+      return res.json({ ok: true, notified: true, sym: ticker });
+    }
+
+    // Otherwise run full market CAN SLIM scan and notify Telegram with all hits!
+    const scan = scanCanSlimSignals(8);
+    if (!scan.ok || !scan.signals.length) {
+      return res.json({ ok: true, notified: false, count: 0, message: 'No CAN SLIM Pocket Pivot setups detected in latest session.' });
+    }
+    const lines = scan.signals.slice(0, 6).map((x, i) =>
+      `${i + 1}. ⚡ <b>${x.sym}</b> Rs ${x.ltp} (+${x.pct}%) | Vol <b>${x.rvol}x</b> | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}% | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`
+    ).join('\n');
+    const top3 = scan.signals.slice(0, 3).map(x => x.sym);
+    await telegramBot.sendMessage(null, [
+      `🚨 <b>CAN SLIM INSTITUTIONAL ALERT (${scan.sessionDate})</b>`,
+      `Detected <b>${scan.count}</b> CAN SLIM Pocket Pivot / Breakout setup(s):`,
+      ``,
+      lines
+    ].join('\n'), {
+      reply_markup: {
+        inline_keyboard: [
+          top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
+          top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` }))
+        ]
+      }
+    });
+    res.json({ ok: true, notified: true, count: scan.count, signals: scan.signals });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
   }
 });
 

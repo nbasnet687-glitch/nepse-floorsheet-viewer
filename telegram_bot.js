@@ -30,8 +30,9 @@ const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
   { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
   { command: 'sector',      description: 'Sector Rotation Chart: Leading, Improving & Lagging sectors' },
-  { command: 'holding',     description: 'ShareHub-style Broker Holding by Stock (/holding NABIL 30)' },
-  { command: 'broker',      description: 'Broker Portfolio Holdings by Broker # (/broker 58)' },
+  { command: 'holding',     description: 'Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
+  { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
+  { command: 'canslim',     description: 'CAN SLIM Institutional Pocket Pivot & Breakout Alerts' },
   { command: 'chart',       description: 'Candlestick Chart + SMA20/EMA50 & Entry/Exit (/chart NABIL)' },
   { command: 'live',        description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
   { command: 'algo',        description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
@@ -780,8 +781,15 @@ function createTelegramBotService(deps = {}) {
       if (action === 'holding' || action === 'holdings') {
         const parts = String(param || 'NABIL').trim().split(/\s+/);
         const sym = (parts[0] || 'NABIL').toUpperCase();
-        const days = parts[1] || '30';
-        const d = await localJson(`/api/broker/holding?sym=${encodeURIComponent(sym)}&days=${encodeURIComponent(days)}`, {}, 20000);
+        const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+        let qs = `sym=${encodeURIComponent(sym)}`;
+        if (isDate(parts[1])) {
+          qs += `&from=${encodeURIComponent(parts[1])}`;
+          if (isDate(parts[2])) qs += `&to=${encodeURIComponent(parts[2])}`;
+        } else {
+          qs += `&days=${encodeURIComponent(parts[1] || '30d')}`;
+        }
+        const d = await localJson(`/api/broker/holding?${qs}`, {}, 20000);
         if (!d || !d.ok) {
           await sendMessage(chatId, `❌ ${esc(d?.error || `No broker holding data for ${sym}`)}`);
           return;
@@ -790,7 +798,6 @@ function createTelegramBotService(deps = {}) {
         const dist = (d.topDistributors || []).slice(0, 6);
         const sm = d.summary || {};
 
-        // ShareHub-style diverging horizontal bar chart (Top 6 Buyers vs Top 6 Sellers)
         const chartItems = [...acc.slice(0, 6), ...dist.slice(0, 6)];
         const chartCfg = {
           type: 'bar',
@@ -809,9 +816,9 @@ function createTelegramBotService(deps = {}) {
             plugins: {
               title: {
                 display: true,
-                text: `${sym} Broker Holding (${d.sessionsScanned}D: ${d.fromDate} → ${d.toDate}) | LTP Rs ${d.ltp}`,
+                text: `${sym} Broker Holding [${d.periodLabel || d.sessionsScanned + 'D'}] (${d.fromDate} → ${d.toDate}) | LTP Rs ${d.ltp}`,
                 color: '#f8fafc',
-                font: { size: 15, weight: 'bold' }
+                font: { size: 14, weight: 'bold' }
               },
               legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
             },
@@ -830,7 +837,7 @@ function createTelegramBotService(deps = {}) {
         ).join('\n');
 
         const detailMsg = [
-          `🏦 <b>${esc(sym)} — ShareHub-Style Broker Holding</b>`,
+          `🏦 <b>${esc(sym)} — ShareHub Broker Holding [${esc(d.periodLabel || '')}]</b>`,
           `📅 Window: <b>${d.sessionsScanned} sessions</b> (${esc(d.fromDate)} → ${esc(d.toDate)}) | LTP: <b>Rs ${d.ltp}</b>`,
           `⚖️ Verdict: <b>${esc(sm.verdict || '')}</b> (Top-5 Ratio: ${sm.concentrationRatio}x)`,
           `📦 Total Traded: <b>${Number(sm.totalTradedQty || 0).toLocaleString()}</b> sh (Rs ${sm.totalTradedCr} Cr • ${sm.uniqueBrokers} brokers)`,
@@ -841,7 +848,7 @@ function createTelegramBotService(deps = {}) {
           `<b>🔴 Top Net Distributing Brokers (Selling Down):</b>`,
           distLines || 'None',
           ``,
-          `<i>Inspect any broker's full portfolio: <code>/broker ${esc(acc[0]?.brokerNo || '58')}</code></i>`
+          `<i>Custom Date: <code>/holding ${esc(sym)} ${esc(d.fromDate)} ${esc(d.toDate)}</code></i>`
         ].join('\n');
 
         const topB = acc[0]?.brokerNo || '58';
@@ -849,13 +856,20 @@ function createTelegramBotService(deps = {}) {
           reply_markup: {
             inline_keyboard: [
               [
-                { text: '7D', callback_data: `holding:${sym} 7` },
-                { text: '15D', callback_data: `holding:${sym} 15` },
-                { text: '30D', callback_data: `holding:${sym} 30` },
+                { text: '1D', callback_data: `holding:${sym} 1d` },
+                { text: '7D', callback_data: `holding:${sym} 7d` },
+                { text: '15D', callback_data: `holding:${sym} 15d` },
+                { text: '30D', callback_data: `holding:${sym} 30d` },
+                { text: '1M', callback_data: `holding:${sym} 1m` }
+              ],
+              [
+                { text: '3M', callback_data: `holding:${sym} 3m` },
+                { text: '6M', callback_data: `holding:${sym} 6m` },
+                { text: '1Y', callback_data: `holding:${sym} 1y` },
                 { text: 'All', callback_data: `holding:${sym} all` }
               ],
               [
-                { text: `🏦 Broker #${topB} Portfolio`, callback_data: `broker:${topB}` },
+                { text: `🏦 Broker #${topB}`, callback_data: `broker:${topB}` },
                 { text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` },
                 { text: `🏛️ Fund ${sym}`, callback_data: `fundamental:${sym}` }
               ]
@@ -865,7 +879,7 @@ function createTelegramBotService(deps = {}) {
 
         try {
           const png = await renderQuickChartPng(chartCfg, 960, 520, '3');
-          await sendPhoto(chatId, png, `${sym}_broker_holding_${d.sessionsScanned}d.png`, `🏦 <b>${esc(sym)} Broker Holding Chart</b> (${d.sessionsScanned}D • ${esc(sm.verdict || '')})`);
+          await sendPhoto(chatId, png, `${sym}_broker_holding.png`, `🏦 <b>${esc(sym)} Broker Holding [${esc(d.periodLabel || '')}]</b> (${esc(sm.verdict || '')})`);
         } catch (imgErr) {}
         await sendMessage(chatId, detailMsg, holdKb);
         return;
@@ -874,8 +888,15 @@ function createTelegramBotService(deps = {}) {
       if (action === 'broker') {
         const parts = String(param || '58').trim().split(/\s+/);
         const bNo = parts[0].replace(/^#/, '');
-        const days = parts[1] || '30';
-        const d = await localJson(`/api/broker/holding?broker=${encodeURIComponent(bNo)}&days=${encodeURIComponent(days)}`, {}, 20000);
+        const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+        let qs = `broker=${encodeURIComponent(bNo)}`;
+        if (isDate(parts[1])) {
+          qs += `&from=${encodeURIComponent(parts[1])}`;
+          if (isDate(parts[2])) qs += `&to=${encodeURIComponent(parts[2])}`;
+        } else {
+          qs += `&days=${encodeURIComponent(parts[1] || '30d')}`;
+        }
+        const d = await localJson(`/api/broker/holding?${qs}`, {}, 20000);
         if (!d || !d.ok) {
           await sendMessage(chatId, `❌ ${esc(d?.error || `No holdings found for Broker #${bNo}`)}`);
           return;
@@ -887,20 +908,59 @@ function createTelegramBotService(deps = {}) {
           `${i + 1}. 🔴 <b>${esc(x.sym)}</b>: Net <b>${x.netQty.toLocaleString()}</b> sh | SellAvg Rs ${x.sellAvg} | Val ${x.holdingValueCr}Cr`
         ).join('\n');
         const top3 = (d.topHoldings || []).slice(0, 3).map(x => x.sym);
-        const kb = [];
+        const kb = [
+          [
+            { text: '1D', callback_data: `broker:${bNo} 1d` },
+            { text: '7D', callback_data: `broker:${bNo} 7d` },
+            { text: '15D', callback_data: `broker:${bNo} 15d` },
+            { text: '1M', callback_data: `broker:${bNo} 1m` },
+            { text: '3M', callback_data: `broker:${bNo} 3m` },
+            { text: '1Y', callback_data: `broker:${bNo} 1y` }
+          ]
+        ];
         if (top3.length) {
           kb.push(top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })));
-          kb.push(top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })));
         }
         await sendMessage(chatId, [
-          `🏦 <b>Broker #${esc(d.brokerNo)} — ${esc(d.brokerName)}</b>`,
+          `🏦 <b>Broker #${esc(d.brokerNo)} — ${esc(d.brokerName)} [${esc(d.periodLabel || '')}]</b>`,
           `📅 ${d.sessionsScanned} sessions (${esc(d.fromDate)} → ${esc(d.toDate)})`,
           `💰 Buy: Rs ${d.totalBuyCr} Cr | Sell: Rs ${d.totalSellCr} Cr | Net Flow: <b>${d.netFlowCr >= 0 ? '+' : ''}${d.netFlowCr} Cr</b>`,
           ``,
           `<b>🟢 Top Accumulated Stock Holdings:</b>`,
           holds || 'None',
-          solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : ''
-        ].filter(Boolean).join('\n'), kb.length ? { reply_markup: { inline_keyboard: kb } } : {});
+          solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : '',
+          `\n<i>Custom Date: <code>/broker ${esc(bNo)} ${esc(d.fromDate)} ${esc(d.toDate)}</code></i>`
+        ].filter(Boolean).join('\n'), { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'canslim' || action === 'cancan') {
+        const d = await localJson('/api/scanner/canslim?limit=10', {}, 15000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'CAN SLIM scanner unavailable')}`);
+          return;
+        }
+        if (!d.signals || !d.signals.length) {
+          await sendMessage(chatId, `⚡ <b>CAN SLIM Scanner (${esc(d.sessionDate)})</b>\nNo institutional Pocket Pivot / Breakout setups triggered today. I will alert you automatically when one triggers!`);
+          return;
+        }
+        const lines = d.signals.slice(0, 8).map((x, i) =>
+          `${i + 1}. ⚡ <b>${esc(x.sym)}</b> (${x.score}/100) — Rs ${x.ltp} (+${x.pct}%) | Vol <b>${x.rvol}x</b> | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n   ${esc(x.setup)} | Entry Rs ${x.entryPrice} • T1 Rs ${x.target1} • SL Rs ${x.stopLoss}`
+        ).join('\n');
+        const top3 = d.signals.slice(0, 3).map(x => x.sym);
+        await sendMessage(chatId, [
+          `🚨 <b>CAN SLIM Institutional Setups (${esc(d.sessionDate)})</b>`,
+          `Found <b>${d.count}</b> Pocket Pivot / High-Volume Breakout signal(s):`,
+          ``,
+          lines
+        ].join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
+              top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` }))
+            ]
+          }
+        });
         return;
       }
 
@@ -1428,9 +1488,10 @@ function createTelegramBotService(deps = {}) {
     if (!cfg.token || !cfg.chatId) {
       return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
     }
-    const [mkt, sr] = await Promise.all([
+    const [mkt, sr, cs] = await Promise.all([
       buildMarketSummaryPayload(),
-      localJson('/api/market/sector-rotation').catch(() => null)
+      localJson('/api/market/sector-rotation').catch(() => null),
+      localJson('/api/scanner/canslim?limit=5').catch(() => null)
     ]);
     let secBlock = '';
     if (sr && sr.ok && Array.isArray(sr.sectors)) {
@@ -1444,7 +1505,12 @@ function createTelegramBotService(deps = {}) {
         lag.length  ? `🔴 Lagging: ${esc(lag.join(' • '))}` : ''
       ].filter(Boolean).join('\n');
     }
-    await sendMessage(cfg.chatId, `🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}`, mkt.extra);
+    let csBlock = '';
+    if (cs && cs.ok && Array.isArray(cs.signals) && cs.signals.length) {
+      csBlock = `\n\n🚨 <b>CAN SLIM Alerts Detected (${cs.count}):</b>\n` +
+        cs.signals.slice(0, 4).map(x => `• ⚡ <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%) | Vol ${x.rvol}x | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`).join('\n');
+    }
+    await sendMessage(cfg.chatId, `🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
     state.lastPushAt = new Date().toISOString();
     return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
   }

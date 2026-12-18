@@ -17007,7 +17007,17 @@ function calcWallStreetAlpha(c, sym) {
   let setup = '🎯 Minervini VCP Base Contraction';
   if (isSosBreakout) setup = '🚀 Wyckoff Phase D Sign of Strength Breakout';
   else if (isWyckoffSpring) setup = '💎 Wyckoff Phase C Spring Liquidity Reclaim';
-  else if (isPocketPivot) setup = '⚡ CAN SLIM Institutional Pocket Pivot';
+  else if (isPocketPivot) {
+    setup = '⚡ CAN SLIM Institutional Pocket Pivot';
+    try {
+      const base = (window.location.protocol && window.location.protocol.startsWith('http')) ? '' : 'http://localhost:3000';
+      fetch(base + '/api/telegram/notify-canslim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sym: s.sym, setup, ltp: curP, pct: s.pct })
+      }).catch(() => {});
+    } catch (e) {}
+  }
   else if (isVdu) setup = '🔕 Institutional Supply Dry-Up (VDU)';
 
   // Pivot & Entry Points
@@ -42690,6 +42700,7 @@ window.openTelegramBotPanel = function() {
     h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">';
     h += '<span style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;color:' + snap.regCol + ';border:1px solid ' + snap.regCol + ';background:color-mix(in srgb,' + snap.regCol + ' 14%,transparent)">REGIME: ' + esc(snap.regime) + ' • SIZE: ' + esc(snap.mult) + '</span>';
     h += '<a href="' + wsApiBase() + '/api/nepse/live/export?format=csv" download style="text-decoration:none;padding:4px 9px;border-radius:8px;font-size:11px;font-weight:800;border:1px solid #10b981;color:#10b981;background:rgba(16,185,129,0.12)">📥 Export Live NEPSE CSV</a>';
+    h += '<button class="cb" onclick="triggerCanSlimTelegramAlert()" style="padding:4px 9px;border-radius:8px;font-size:11px;font-weight:800;border-color:#f59e0b;color:#fbbf24" title="Scan all stocks for CAN SLIM Pocket Pivots & notify Telegram">🚨 CAN SLIM → Telegram</button>';
     h += '<button class="cb" onclick="toggleProTraderDesk()" style="padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700">✕ Hide</button>';
     h += '</div></div>';
 
@@ -42753,7 +42764,14 @@ window.openTelegramBotPanel = function() {
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">';
     h += '<select id="wsHoldMode" style="padding:4px 7px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-size:11.5px;font-weight:700"><option value="stock">By Stock</option><option value="broker">By Broker #</option></select>';
     h += '<input id="wsHoldQuery" value="NABIL" placeholder="NABIL or 58" style="width:92px;padding:4px 7px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-weight:800;text-transform:uppercase">';
-    h += '<select id="wsHoldDays" style="padding:4px 7px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-size:11.5px"><option value="7">7D</option><option value="15">15D</option><option value="30" selected>30D</option><option value="all">All Days</option></select>';
+    h += '<select id="wsHoldDays" onchange="toggleWsHoldCustomDate()" style="padding:4px 7px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-size:11.5px;font-weight:700">';
+    h += '<option value="1d">1 Day</option><option value="7d">7 Days</option><option value="15d">15 Days</option><option value="30d" selected>30 Days</option>';
+    h += '<option value="1m">1 Month</option><option value="3m">3 Months</option><option value="6m">6 Months</option><option value="1y">1 Year</option>';
+    h += '<option value="all">All Days</option><option value="custom">Custom Date</option></select>';
+    h += '<span id="wsHoldCustomWrap" style="display:none;gap:4px;align-items:center">';
+    h += '<input id="wsHoldFrom" type="date" style="padding:3px 6px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-size:11px">';
+    h += '<span style="font-size:11px;color:var(--mu)">→</span>';
+    h += '<input id="wsHoldTo" type="date" style="padding:3px 6px;border-radius:7px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-size:11px"></span>';
     h += '<button class="p" onclick="loadWsBrokerHolding()" style="padding:4px 11px;font-size:11.5px;font-weight:800;border-radius:7px;background:linear-gradient(135deg,#059669,#0284c7)">🔍 Load Holding</button>';
     h += '</div></div><div id="wsBrokerHoldingOut" style="font-size:11.5px;color:var(--mu)">Loading NABIL 30-day broker holdings…</div></div>';
 
@@ -42784,22 +42802,54 @@ window.openTelegramBotPanel = function() {
     loadWsAlgoStatus();
   }
 
+  function toggleWsHoldCustomDate() {
+    const daysEl = document.getElementById('wsHoldDays');
+    const wrap = document.getElementById('wsHoldCustomWrap');
+    if (wrap && daysEl) wrap.style.display = daysEl.value === 'custom' ? 'inline-flex' : 'none';
+  }
+
+  async function triggerCanSlimTelegramAlert() {
+    try {
+      const r = await fetch(wsApiBase() + '/api/telegram/notify-canslim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const d = await r.json();
+      if (d && d.ok && d.notified) {
+        alert('🚨 Sent ' + d.count + ' CAN SLIM Pocket Pivot alert(s) to Telegram!');
+      } else {
+        alert('ℹ️ ' + ((d && (d.message || d.error)) || 'No CAN SLIM setups triggered today.'));
+      }
+    } catch (e) {
+      alert('❌ CAN SLIM alert error: ' + e.message);
+    }
+  }
+
   async function loadWsBrokerHolding(overrideMode, overrideQuery) {
     const out = document.getElementById('wsBrokerHoldingOut');
     if (!out) return;
     const modeEl = document.getElementById('wsHoldMode');
     const qEl = document.getElementById('wsHoldQuery');
     const daysEl = document.getElementById('wsHoldDays');
+    const fromEl = document.getElementById('wsHoldFrom');
+    const toEl = document.getElementById('wsHoldTo');
     if (overrideMode && modeEl) modeEl.value = overrideMode;
     if (overrideQuery && qEl) qEl.value = overrideQuery;
     const mode = (modeEl && modeEl.value) || 'stock';
     const q = String((qEl && qEl.value) || (mode === 'broker' ? '58' : 'NABIL')).trim().toUpperCase();
-    const days = (daysEl && daysEl.value) || '30';
-    out.innerHTML = '<span style="color:#38bdf8">Loading ShareHub-style broker holdings for <b>' + esc(q) + '</b> (' + esc(days) + ')…</span>';
+    const days = (daysEl && daysEl.value) || '30d';
+    const fromDate = (days === 'custom' && fromEl) ? fromEl.value : '';
+    const toDate = (days === 'custom' && toEl) ? toEl.value : '';
+    out.innerHTML = '<span style="color:#38bdf8">Loading ShareHub-style broker holdings for <b>' + esc(q) + '</b> (' + esc(days === 'custom' ? (fromDate + ' → ' + toDate) : days) + ')…</span>';
     try {
-      const qs = mode === 'broker'
-        ? ('broker=' + encodeURIComponent(q) + '&days=' + encodeURIComponent(days))
-        : ('sym=' + encodeURIComponent(q) + '&days=' + encodeURIComponent(days));
+      let qs = (mode === 'broker' ? ('broker=' + encodeURIComponent(q)) : ('sym=' + encodeURIComponent(q)));
+      if (days === 'custom' && (fromDate || toDate)) {
+        if (fromDate) qs += '&from=' + encodeURIComponent(fromDate);
+        if (toDate) qs += '&to=' + encodeURIComponent(toDate);
+      } else {
+        qs += '&days=' + encodeURIComponent(days);
+      }
       const r = await fetch(wsApiBase() + '/api/broker/holding?' + qs);
       const d = await r.json();
       if (!d || !d.ok) {
@@ -43064,6 +43114,8 @@ window.openTelegramBotPanel = function() {
   window.renderProTraderDesk = renderProTraderDesk;
   window.loadWsSectorRotation = loadWsSectorRotation;
   window.loadWsBrokerHolding = loadWsBrokerHolding;
+  window.toggleWsHoldCustomDate = toggleWsHoldCustomDate;
+  window.triggerCanSlimTelegramAlert = triggerCanSlimTelegramAlert;
   window.runWsAlgoTrain = runWsAlgoTrain;
   window.applyWsAlgoToSizer = applyWsAlgoToSizer;
   window.addWsJournalTrade = addWsJournalTrade;
