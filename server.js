@@ -4197,6 +4197,16 @@ if (require.main === module) {
       }
     } catch (e) {}
   }, 4000);
+  // Cloud Boot Catch-Up: ensure cloud server auto-downloads latest NEPSE floorsheet on boot
+  if (IS_CLOUD) {
+    setTimeout(() => {
+      fetch(`http://127.0.0.1:${PORT}/api/floorsheet/auto-update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wait: false })
+      }).catch(() => {});
+    }, 12000);
+  }
 }
 
 module.exports = app;

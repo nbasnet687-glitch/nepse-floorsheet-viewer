@@ -256,7 +256,7 @@ function createTelegramBotService(deps = {}) {
   }
 
   async function buildMarketSummaryPayload() {
-    const [mcpMkt, mcpScan, ver, au] = await Promise.all([
+    const [mcpMkt, mcpScan, ver, au, live] = await Promise.all([
       localJson('/api/mcp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -268,38 +268,59 @@ function createTelegramBotService(deps = {}) {
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'nepse_scan_stocks', arguments: { mode: 'all', limit: 6 } } })
       }),
       localJson('/api/chart/uploaded-version'),
-      localJson('/api/floorsheet/auto-update/status')
+      localJson('/api/floorsheet/auto-update/status'),
+      localJson('/api/nepse/live').catch(() => null)
     ]);
 
     const mkt = JSON.parse(mcpMkt?.result?.content?.[0]?.text || '{}');
     const sc  = JSON.parse(mcpScan?.result?.content?.[0]?.text || '{}');
-    const st  = mkt.sessionStats || {};
+    const fsDate = ver.latestDate || mkt.latestSessionDate || '';
+    const useLive = !!(live && live.ok && live.summary && (!fsDate || (live.tradeDate && live.tradeDate >= fsDate)));
+    const st  = useLive ? live.summary : (mkt.sessionStats || {});
+    const displayDate = useLive ? (live.tradeDate || fsDate) : fsDate;
     const total = Math.max(1, (st.advances || 0) + (st.declines || 0) + (st.unchanged || 0));
-    const breadthPct = r2(((st.advances || 0) / total) * 100);
+    const breadthPct = st.breadthPct != null ? r2(st.breadthPct) : r2(((st.advances || 0) / total) * 100);
     const regime = breadthPct >= 56
       ? '🟢 RISK-ON EXPANSION (1.0× Full Size)'
       : (breadthPct <= 36 ? '🔴 RISK-OFF DEFENSIVE (0.25× Size)' : '🟡 ROTATIONAL / CHOPPY (0.5× Half Size)');
 
+    const liveMap = {};
+    if (live && live.ok && Array.isArray(live.stocks)) {
+      live.stocks.forEach(s => { liveMap[s.sym] = s; });
+    }
+
     const buys = (sc.topBuy || []).slice(0, 4);
-    const topBuysTxt = buys.map(x =>
-      `• <b>${esc(x.sym)}</b>: Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Turn ${x.turnoverCr}Cr | Flow <b>${x.top3BrokerNetFlowPct >= 0 ? '+' : ''}${x.top3BrokerNetFlowPct}%</b>`
-    ).join('\n');
+    const topBuysTxt = buys.map(x => {
+      const lv = liveMap[x.sym];
+      const ltp = lv ? lv.ltp : x.ltp;
+      const pct = lv ? lv.pct : x.pct;
+      const turnCr = lv ? lv.turnoverCr : x.turnoverCr;
+      return `• <b>${esc(x.sym)}</b>: Rs ${ltp} (${pct >= 0 ? '+' : ''}${pct}%) | Turn ${turnCr}Cr | Flow <b>${x.top3BrokerNetFlowPct >= 0 ? '+' : ''}${x.top3BrokerNetFlowPct}%</b>`;
+    }).join('\n');
+
+    const topGainersTxt = useLive
+      ? (live.topGainers || []).slice(0, 3).map(x => `• <b>${esc(x.sym)}</b>: Rs ${x.ltp} (<b>+${x.pct}%</b>) | Turn ${x.turnoverCr}Cr`).join('\n')
+      : '';
 
     const sells = (sc.topSell || []).slice(0, 3);
-    const topSellsTxt = sells.map(x =>
-      `• <b>${esc(x.sym)}</b>: Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Z=${x.zScore}σ | Flow ${x.top3BrokerNetFlowPct}%`
-    ).join('\n');
+    const topSellsTxt = sells.map(x => {
+      const lv = liveMap[x.sym];
+      const ltp = lv ? lv.ltp : x.ltp;
+      const pct = lv ? lv.pct : x.pct;
+      return `• <b>${esc(x.sym)}</b>: Rs ${ltp} (${pct >= 0 ? '+' : ''}${pct}%) | Z=${x.zScore}σ | Flow ${x.top3BrokerNetFlowPct}%`;
+    }).join('\n');
 
     const text = [
-      `📊 <b>NEPSE Accurate Market Data</b>`,
-      `🕒 ${esc(au.nst?.timeStr || '')} (${au.nst?.isMarketOpen ? '🟢 OPEN' : '🌙 Settled Close'})`,
-      `📅 Session: <b>${esc(ver.latestDate || mkt.latestSessionDate || 'N/A')}</b> (${ver.totalSessions || 0} synced days • ${ver.totalSymbols || 0} charts)`,
+      `📊 <b>NEPSE Latest Market Data</b>`,
+      `🕒 ${esc(useLive ? (live.asOfDate || au.nst?.timeStr || '') : (au.nst?.timeStr || ''))} (${au.nst?.isMarketOpen ? '🟢 OPEN' : '🌙 Settled Close'})`,
+      `📅 Session: <b>${esc(displayDate || 'N/A')}</b> (${ver.totalSessions || 0} synced days • ${useLive ? '⚡ Live Synced' : 'Floorsheet'})`,
       `🏛️ Regime: <b>${regime}</b>`,
       `💰 Turnover: <b>Rs ${st.totalTurnoverCr ?? 'N/A'} Cr</b> | Scrips: <b>${st.totalStocks ?? 'N/A'}</b>`,
       `📈 Adv: <b>${st.advances ?? 0}</b> (${breadthPct}%) | 📉 Dec: <b>${st.declines ?? 0}</b> | ➖ Unch: <b>${st.unchanged ?? 0}</b>`,
+      topGainersTxt ? `\n🚀 <b>Top Live Gainers (${esc(displayDate)}):</b>\n${topGainersTxt}` : '',
       topBuysTxt ? `\n🟢 <b>Top Institutional Accumulation:</b>\n${topBuysTxt}` : '',
       topSellsTxt ? `\n🔴 <b>Distribution / Overextended Watch:</b>\n${topSellsTxt}` : '',
-      `\n<i>Tap any stock below or simply type a symbol like <code>NABIL</code></i>`
+      `\n<i>Tap any stock below or type a symbol (<code>NABIL</code>) or sector (<code>hydro</code>, <code>bank</code>)</i>`
     ].filter(Boolean).join('\n');
 
     const pickRow = buys.slice(0, 3).map(x => ({ text: `📈 ${x.sym}`, callback_data: `stock:${x.sym}` }));
@@ -861,6 +882,11 @@ function createTelegramBotService(deps = {}) {
 
       if (action === 'watchlist') {
         const list = loadConfig().watchlist;
+        const liveAll = await localJson('/api/nepse/live').catch(() => null);
+        const liveMap = {};
+        if (liveAll && liveAll.ok && Array.isArray(liveAll.stocks)) {
+          liveAll.stocks.forEach(s => { liveMap[s.sym] = s; });
+        }
         const rows = await Promise.all(list.slice(0, 8).map(async sym => {
           try {
             const m = await localJson('/api/mcp', {
@@ -869,10 +895,13 @@ function createTelegramBotService(deps = {}) {
               body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'nepse_stock_floorsheet', arguments: { symbol: sym } } })
             });
             const d = JSON.parse(m?.result?.content?.[0]?.text || '{}');
-            if (!d.ok) return `• <b>${esc(sym)}</b>: No trade in latest session`;
-            const pct = calcAccuratePct(d);
+            const lv = liveMap[sym];
+            if (!d.ok && !lv) return `• <b>${esc(sym)}</b>: No trade in latest session`;
+            const ltp = lv ? lv.ltp : d.ltp;
+            const pct = lv ? lv.pct : calcAccuratePct(d);
             const em = pct > 0 ? '🟢' : (pct < 0 ? '🔴' : '⚪');
-            return `${em} <b>${esc(d.sym)}</b>: Rs ${d.ltp} (${pct >= 0 ? '+' : ''}${pct}%) | VWAP ${d.vwap} | Flow ${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%`;
+            const flowPart = d.ok ? ` | VWAP ${d.vwap} | Flow ${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%` : ` | Turn ${lv.turnoverCr}Cr`;
+            return `${em} <b>${esc(sym)}</b>: Rs ${ltp} (${pct >= 0 ? '+' : ''}${pct}%)${flowPart}`;
           } catch (e) { return `• <b>${esc(sym)}</b>: Error`; }
         }));
         const kb = list.slice(0, 6).reduce((acc, s, i) => {
@@ -880,37 +909,49 @@ function createTelegramBotService(deps = {}) {
           acc[acc.length - 1].push({ text: `📈 ${s}`, callback_data: `stock:${s}` });
           return acc;
         }, []);
-        await sendMessage(chatId, `⭐ <b>Your NEPSE Watchlist</b>\n${rows.join('\n')}\n\n<i>Edit anytime: <code>/watch NABIL CIT SHIVM HDL</code></i>`, { reply_markup: { inline_keyboard: kb } });
+        const dt = liveAll?.tradeDate ? ` (${esc(liveAll.tradeDate)})` : '';
+        await sendMessage(chatId, `⭐ <b>Your NEPSE Watchlist${dt}</b>\n${rows.join('\n')}\n\n<i>Edit anytime: <code>/watch NABIL CIT SHIVM HDL</code></i>`, { reply_markup: { inline_keyboard: kb } });
         return;
       }
 
       if (action === 'stock') {
         const sym = (param || 'NABIL').toUpperCase();
-        const [mcpRes, cdlRes] = await Promise.all([
+        const [mcpRes, cdlRes, liveRes] = await Promise.all([
           localJson('/api/mcp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nepse_stock_floorsheet', arguments: { symbol: sym } } })
           }),
-          localJson(`/api/chart/candles?symbol=${encodeURIComponent(sym)}`).catch(() => null)
+          localJson(`/api/chart/candles?symbol=${encodeURIComponent(sym)}`).catch(() => null),
+          localJson(`/api/nepse/live?sym=${encodeURIComponent(sym)}`).catch(() => null)
         ]);
         const d = JSON.parse(mcpRes?.result?.content?.[0]?.text || '{}');
-        if (!d.ok) {
+        const lv = liveRes && liveRes.ok ? liveRes.stock : null;
+        if (!d.ok && !lv) {
           await sendMessage(chatId, `❌ ${esc(d.error || 'Stock not found in latest session')}`);
           return;
         }
-        const pct = calcAccuratePct(d);
+        const useLv = !!(lv && (!d.date || (liveRes.tradeDate && liveRes.tradeDate >= d.date)));
+        const ltp = useLv ? lv.ltp : d.ltp;
+        const pct = useLv ? lv.pct : calcAccuratePct(d);
+        const openPx = useLv ? lv.open : d.open;
+        const highPx = useLv ? lv.high : d.high;
+        const lowPx = useLv ? lv.low : d.low;
+        const prevPx = useLv ? lv.prevClose : d.prevClose;
+        const qty = useLv ? lv.volume : d.qty;
+        const turnCr = useLv ? lv.turnoverCr : d.turnoverCr;
+        const dtStr = useLv ? (liveRes.asOfDate || liveRes.tradeDate) : d.date;
         const buyers = (d.topBuyers || []).slice(0, 3).map(b => `#${b.broker} (${b.pct}%)`).join(', ');
         const sellers = (d.topSellers || []).slice(0, 3).map(s => `#${s.broker} (${s.pct}%)`).join(', ');
         const barInfo = (cdlRes && cdlRes.ok) ? `📊 Chart History: <b>${cdlRes.count}</b> bars (${esc(cdlRes.fromDate)} → ${esc(cdlRes.toDate)})` : '';
         await sendMessage(chatId, [
-          `📈 <b>${esc(d.sym)}</b> (${esc(d.name || d.sym)}) — ${esc(d.date)}`,
-          `LTP: <b>Rs ${d.ltp}</b> (${pct >= 0 ? '+' : ''}${pct}%) | VWAP: <b>Rs ${d.vwap}</b>`,
-          `OHLC: O ${d.open} • H ${d.high} • L ${d.low} • Prev ${d.prevClose}`,
-          `Volume: <b>${Number(d.qty || 0).toLocaleString()}</b> sh | Turnover: <b>Rs ${d.turnoverCr} Cr</b> (${d.trades} trades)`,
-          `🟢 Top Buyers: ${esc(buyers || 'N/A')}`,
-          `🔴 Top Sellers: ${esc(sellers || 'N/A')}`,
-          `⚖️ Top-3 Net Broker Flow: <b>${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%</b>`,
+          `📈 <b>${esc(sym)}</b> (${esc(lv?.name || d.name || sym)}) — ${esc(dtStr)}`,
+          `LTP: <b>Rs ${ltp}</b> (${pct >= 0 ? '+' : ''}${pct}%)${d.vwap ? ` | VWAP: <b>Rs ${d.vwap}</b>` : ''}`,
+          `OHLC: O ${openPx} • H ${highPx} • L ${lowPx} • Prev ${prevPx}`,
+          `Volume: <b>${Number(qty || 0).toLocaleString()}</b> sh | Turnover: <b>Rs ${turnCr} Cr</b>${d.trades ? ` (${d.trades} trades)` : ''}`,
+          buyers ? `🟢 Top Buyers (${esc(d.date)}): ${esc(buyers)}` : '',
+          sellers ? `🔴 Top Sellers (${esc(d.date)}): ${esc(sellers)}` : '',
+          d.ok ? `⚖️ Top-3 Net Broker Flow: <b>${d.top3BrokerNetFlowPct >= 0 ? '+' : ''}${d.top3BrokerNetFlowPct}%</b>` : '',
           barInfo
         ].filter(Boolean).join('\n'), stockInlineButtons(sym));
         return;
