@@ -19,8 +19,8 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
     [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }],
-    [{ text: '🏛️ Fundamental NABIL' }, { text: '🏦 Holding NABIL' }, { text: '📊 Chart NABIL' }],
-    [{ text: '⭐ Watchlist' }, { text: '🤖 Algo NHPC' }, { text: '🔄 Update Data' }]
+    [{ text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }],
+    [{ text: '📊 Chart NABIL' }, { text: '🤖 Algo NHPC' }, { text: '🔄 Update Data' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -28,11 +28,12 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
+  { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
+  { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
+  { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
   { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
   { command: 'sector',      description: 'Sector Rotation Chart: Leading, Improving & Lagging sectors' },
-  { command: 'holding',     description: 'Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
-  { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
-  { command: 'canslim',     description: 'CAN SLIM Institutional Pocket Pivot & Breakout Alerts' },
   { command: 'chart',       description: 'Candlestick Chart + SMA20/EMA50 & Entry/Exit (/chart NABIL)' },
   { command: 'live',        description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
   { command: 'algo',        description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
@@ -334,7 +335,11 @@ function createTelegramBotService(deps = {}) {
     inline_keyboard.push([
       { text: '🧭 Sectors', callback_data: 'sector:' },
       { text: '🚨 CAN SLIM', callback_data: 'canslim:' },
-      { text: '🔄 Update', callback_data: 'update:' }
+      { text: '🕯️ VSA', callback_data: 'vsa:' }
+    ]);
+    inline_keyboard.push([
+      { text: '🏦 Holding NABIL', callback_data: 'holding:NABIL' },
+      { text: '🔄 Update Data', callback_data: 'update:' }
     ]);
 
     return { text, extra: { reply_markup: { inline_keyboard } } };
@@ -944,6 +949,60 @@ function createTelegramBotService(deps = {}) {
           await sendMessage(chatId, `⚡ <b>CAN SLIM Scanner (${esc(d.sessionDate)})</b>\nNo institutional Pocket Pivot / Breakout setups triggered today. I will alert you automatically when one triggers!`);
           return;
         }
+        const topPick = d.signals[0];
+        // Render and send the Candlestick Chart PNG of the #1 CAN SLIM stock right away!
+        try {
+          const cdlRes = await localJson(`/api/chart/candles?symbol=${encodeURIComponent(topPick.sym)}`, {}, 15000);
+          if (cdlRes && cdlRes.ok && Array.isArray(cdlRes.candles) && cdlRes.candles.length > 5) {
+            const all = cdlRes.candles.map(x => ({
+              date: String(x.time || x.date || ''),
+              o: Number(x.open ?? x.o ?? 0),
+              h: Number(x.high ?? x.h ?? 0),
+              l: Number(x.low ?? x.l ?? 0),
+              c: Number(x.close ?? x.c ?? 0),
+              v: Number(x.volume ?? x.v ?? 0)
+            })).filter(x => x.c > 0);
+            const sma20All = all.map((_, idx) => idx < 19 ? null : r2(all.slice(idx - 19, idx + 1).reduce((s, b) => s + b.c, 0) / 20));
+            const sl = all.slice(-60);
+            const sm = sma20All.slice(-60);
+            const pVals = [...sl.map(c => c.l), ...sl.map(c => c.h), topPick.entryPrice, topPick.target1, topPick.stopLoss].filter(v => v > 0);
+            const pMin = Math.min(...pVals), pMax = Math.max(...pVals), span = Math.max(1, pMax - pMin);
+            const maxV = Math.max(1, ...sl.map(c => c.v));
+            const colors = sl.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+            const volColors = sl.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)'));
+            const tick = Math.max(0.35, span * 0.004);
+            const chartCfg = {
+              type: 'bar',
+              data: {
+                labels: sl.map(c => c.date.slice(5)),
+                datasets: [
+                  { type: 'bar', label: 'High-Low', data: sl.map(c => [c.l, c.h]), yAxisID: 'y', backgroundColor: colors, barThickness: 2, grouped: false, order: 2 },
+                  { type: 'bar', label: 'Candles', data: sl.map(c => { const lo = Math.min(c.o, c.c), hi = Math.max(c.o, c.c); return [lo, hi === lo ? lo + tick : hi]; }), yAxisID: 'y', backgroundColor: colors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 1 },
+                  { type: 'line', label: 'SMA 20', data: sm, yAxisID: 'y', borderColor: '#f59e0b', borderWidth: 2, pointRadius: 0, tension: 0.2, order: 0 },
+                  { type: 'bar', label: 'Volume', data: sl.map(c => c.v), yAxisID: 'yVol', backgroundColor: volColors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 5 },
+                  { type: 'line', label: `Entry ${topPick.entryPrice}`, data: sl.map(() => topPick.entryPrice), yAxisID: 'y', borderColor: '#22c55e', borderWidth: 1.6, borderDash: [6, 4], pointRadius: 0, order: 0 },
+                  { type: 'line', label: `T1 ${topPick.target1}`, data: sl.map(() => topPick.target1), yAxisID: 'y', borderColor: '#a855f7', borderWidth: 1.6, borderDash: [4, 4], pointRadius: 0, order: 0 },
+                  { type: 'line', label: `Stop ${topPick.stopLoss}`, data: sl.map(() => topPick.stopLoss), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.6, borderDash: [3, 3], pointRadius: 0, order: 0 }
+                ]
+              },
+              options: {
+                layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+                plugins: {
+                  title: { display: true, text: `CAN SLIM #1: ${topPick.sym} (${topPick.score}/100) | LTP Rs ${topPick.ltp} (+${topPick.pct}%) | Vol ${topPick.rvol}x`, color: '#f8fafc', font: { size: 15, weight: 'bold' } },
+                  legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+                },
+                scales: {
+                  x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+                  y: { position: 'right', min: r2(Math.max(0, pMin - span * 0.30)), max: r2(pMax + span * 0.08), ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                  yVol: { position: 'left', display: false, min: 0, max: Math.round(maxV * 4.5), grid: { display: false } }
+                }
+              }
+            };
+            const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+            await sendPhoto(chatId, png, `canslim_${topPick.sym}.png`, `🚨 <b>#1 CAN SLIM Chart — ${esc(topPick.sym)}</b> (${topPick.score}/100)\n${esc(topPick.setup)} | Entry <b>Rs ${topPick.entryPrice}</b> • T1 <b>Rs ${topPick.target1}</b> • SL <b>Rs ${topPick.stopLoss}</b>`);
+          }
+        } catch (imgErr) {}
+
         const lines = d.signals.slice(0, 8).map((x, i) =>
           `${i + 1}. ⚡ <b>${esc(x.sym)}</b> (${x.score}/100) — Rs ${x.ltp} (+${x.pct}%) | Vol <b>${x.rvol}x</b> | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n   ${esc(x.setup)} | Entry Rs ${x.entryPrice} • T1 Rs ${x.target1} • SL Rs ${x.stopLoss}`
         ).join('\n');
@@ -957,7 +1016,103 @@ function createTelegramBotService(deps = {}) {
           reply_markup: {
             inline_keyboard: [
               top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
-              top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` }))
+              top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })),
+              [{ text: '🕯️ VSA Scan', callback_data: 'vsa:' }, { text: '🧭 Sectors', callback_data: 'sector:' }]
+            ]
+          }
+        });
+        return;
+      }
+
+      if (action === 'vsa') {
+        const sym = String(param || '').trim().toUpperCase().split(/\s+/)[0];
+        const qs = sym ? `?sym=${encodeURIComponent(sym)}` : '?limit=8';
+        const d = await localJson(`/api/scanner/vsa${qs}`, {}, 15000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'VSA scanner unavailable')}`);
+          return;
+        }
+        const bull = d.bullish || [];
+        const bear = d.bearish || [];
+        const topVsa = bull[0] || bear[0];
+        if (!topVsa) {
+          await sendMessage(chatId, `🕯️ <b>VSA Scanner (${esc(d.sessionDate)})</b>\nNo strong Volume Spread Analysis signals found${sym ? ' for ' + esc(sym) : ' today'}.`);
+          return;
+        }
+
+        // Send Candlestick + Volume Chart PNG for the #1 VSA signal (or requested stock)
+        try {
+          const cdlRes = await localJson(`/api/chart/candles?symbol=${encodeURIComponent(topVsa.sym)}`, {}, 15000);
+          if (cdlRes && cdlRes.ok && Array.isArray(cdlRes.candles) && cdlRes.candles.length > 5) {
+            const all = cdlRes.candles.map(x => ({
+              date: String(x.time || x.date || ''),
+              o: Number(x.open ?? x.o ?? 0),
+              h: Number(x.high ?? x.h ?? 0),
+              l: Number(x.low ?? x.l ?? 0),
+              c: Number(x.close ?? x.c ?? 0),
+              v: Number(x.volume ?? x.v ?? 0)
+            })).filter(x => x.c > 0);
+            const sma20All = all.map((_, idx) => idx < 19 ? null : r2(all.slice(idx - 19, idx + 1).reduce((s, b) => s + b.c, 0) / 20));
+            const sl = all.slice(-60);
+            const sm = sma20All.slice(-60);
+            const pVals = [...sl.map(c => c.l), ...sl.map(c => c.h), topVsa.entryPrice, topVsa.target1, topVsa.stopLoss].filter(v => v > 0);
+            const pMin = Math.min(...pVals), pMax = Math.max(...pVals), span = Math.max(1, pMax - pMin);
+            const maxV = Math.max(1, ...sl.map(c => c.v));
+            const colors = sl.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+            const volColors = sl.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.34)' : 'rgba(239,68,68,0.34)'));
+            const tick = Math.max(0.35, span * 0.004);
+            const chartCfg = {
+              type: 'bar',
+              data: {
+                labels: sl.map(c => c.date.slice(5)),
+                datasets: [
+                  { type: 'bar', label: 'High-Low', data: sl.map(c => [c.l, c.h]), yAxisID: 'y', backgroundColor: colors, barThickness: 2, grouped: false, order: 2 },
+                  { type: 'bar', label: 'Candles', data: sl.map(c => { const lo = Math.min(c.o, c.c), hi = Math.max(c.o, c.c); return [lo, hi === lo ? lo + tick : hi]; }), yAxisID: 'y', backgroundColor: colors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 1 },
+                  { type: 'line', label: 'SMA 20', data: sm, yAxisID: 'y', borderColor: '#f59e0b', borderWidth: 2, pointRadius: 0, tension: 0.2, order: 0 },
+                  { type: 'bar', label: 'VSA Volume', data: sl.map(c => c.v), yAxisID: 'yVol', backgroundColor: volColors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 5 },
+                  { type: 'line', label: `Entry ${topVsa.entryPrice}`, data: sl.map(() => topVsa.entryPrice), yAxisID: 'y', borderColor: '#22c55e', borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, order: 0 },
+                  { type: 'line', label: `Stop ${topVsa.stopLoss}`, data: sl.map(() => topVsa.stopLoss), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.5, borderDash: [3, 3], pointRadius: 0, order: 0 }
+                ]
+              },
+              options: {
+                layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+                plugins: {
+                  title: { display: true, text: `VSA Chart: ${topVsa.sym} | ${topVsa.signal} | Vol ${topVsa.rvol}x | ClosePos ${topVsa.closePosPct}%`, color: '#f8fafc', font: { size: 14, weight: 'bold' } },
+                  legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+                },
+                scales: {
+                  x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+                  y: { position: 'right', min: r2(Math.max(0, pMin - span * 0.30)), max: r2(pMax + span * 0.08), ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                  yVol: { position: 'left', display: false, min: 0, max: Math.round(maxV * 4.2), grid: { display: false } }
+                }
+              }
+            };
+            const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+            await sendPhoto(chatId, png, `vsa_${topVsa.sym}.png`, `🕯️ <b>VSA Chart — ${esc(topVsa.sym)}</b>\n${esc(topVsa.signal)} | Vol <b>${topVsa.rvol}x</b> • Spread <b>${topVsa.rSpread}x</b> • Flow <b>${topVsa.brokerFlowPct >= 0 ? '+' : ''}${topVsa.brokerFlowPct}%</b>`);
+          }
+        } catch (imgErr) {}
+
+        const bullLines = bull.slice(0, 6).map((x, i) =>
+          `${i + 1}. <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Vol <b>${x.rvol}x</b> | ClosePos ${x.closePosPct}% | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n   ${esc(x.signal)}`
+        ).join('\n');
+        const bearLines = bear.slice(0, 4).map((x, i) =>
+          `${i + 1}. <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Vol <b>${x.rvol}x</b> | ClosePos ${x.closePosPct}%\n   ${esc(x.signal)}`
+        ).join('\n');
+
+        const top3 = [...bull, ...bear].slice(0, 3).map(x => x.sym);
+        await sendMessage(chatId, [
+          `🕯️ <b>Volume Spread Analysis (VSA) — ${esc(d.sessionDate)}</b>`,
+          sym ? `<i>Single-stock VSA audit for <b>${esc(sym)}</b>: ${esc(topVsa.explanation)}</i>` : `🟢 Bullish VSA: <b>${d.bullishCount}</b> | 🔴 Bearish Upthrust Traps: <b>${d.bearishCount}</b>`,
+          ``,
+          bullLines ? `<b>🟢 Bullish VSA (SOS Markup / Stopping Volume / No Supply):</b>\n${bullLines}` : '',
+          bearLines ? `\n<b>🔴 Bearish VSA Warnings (Upthrust / Distribution Traps):</b>\n${bearLines}` : '',
+          `\n<i>Check any stock VSA: <code>/vsa NABIL</code></i>`
+        ].filter(Boolean).join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
+              top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })),
+              [{ text: '🚨 CAN SLIM', callback_data: 'canslim:' }, { text: '🧭 Sectors', callback_data: 'sector:' }]
             ]
           }
         });
@@ -1360,6 +1515,7 @@ function createTelegramBotService(deps = {}) {
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
       '🚨 can slim': ['canslim', ''],
+      '🕯️ vsa': ['vsa', ''],
       '🏛️ regime': ['regime', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
@@ -1378,6 +1534,9 @@ function createTelegramBotService(deps = {}) {
 
     if (/^(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(raw)) {
       return dispatchAction(chatId, 'canslim', '');
+    }
+    if (/^vsa(\s+[A-Za-z0-9]+)?$/i.test(raw)) {
+      return dispatchAction(chatId, 'vsa', raw.replace(/^vsa/i, '').trim());
     }
 
     if (raw.startsWith('/')) {

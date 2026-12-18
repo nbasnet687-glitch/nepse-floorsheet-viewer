@@ -4382,6 +4382,139 @@ app.get('/api/scanner/canslim', (req, res) => {
   }
 });
 
+// ─── API: Volume Spread Analysis (VSA — Wyckoff / Tom Williams) Scanner ──────
+function scanVsaSignals(limit = 12, targetSym = '') {
+  const allDates = getSyncedDatesList();
+  if (allDates.length < 3) return { ok: false, error: 'Need at least 3 synced floorsheet sessions for VSA.' };
+  const windowDates = allDates.slice(-20);
+  const latestDate = windowDates[windowDates.length - 1];
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  const hist = {};
+  for (const d of windowDates) {
+    const loaded = floorsheetSync.loadDay(d, false);
+    for (const s of (loaded?.dayData?.stocks || [])) {
+      const sym = String(s.sym || '').toUpperCase();
+      if (!sym) continue;
+      if (targetSym && sym !== targetSym) continue;
+      if (!hist[sym]) hist[sym] = [];
+      const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+      const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+      const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
+      const amt = Number(s.amt || 0);
+      hist[sym].push({
+        date: d,
+        name: s.name || sym,
+        ltp: Number(s.ltp || 0),
+        open: Number(s.open || s.ltp || 0),
+        hi: Number(s.hi || s.ltp || 0),
+        lo: Number(s.lo || s.ltp || 0),
+        pct: Number(s.pct || 0),
+        qty: Number(s.qty || 0),
+        amt,
+        flowPct: amt > 0 ? r2((top3Net / amt) * 100) : 0
+      });
+    }
+  }
+
+  const bullish = [];
+  const bearish = [];
+
+  for (const [sym, bars] of Object.entries(hist)) {
+    const last = bars[bars.length - 1];
+    if (!last || last.date !== latestDate || last.ltp <= 0) continue;
+    if (!targetSym && last.amt < 1000000) continue;
+    const prior = bars.slice(0, -1);
+    if (prior.length < 2) continue;
+
+    const avgVol = prior.reduce((s, x) => s + x.qty, 0) / prior.length;
+    const avgSpread = prior.reduce((s, x) => s + Math.max(0.01, (x.hi - x.lo)), 0) / prior.length;
+    const avgClose = bars.reduce((s, x) => s + x.ltp, 0) / bars.length;
+
+    const spread = Math.max(0.01, last.hi - last.lo);
+    const rvol = avgVol > 0 ? r2(last.qty / avgVol) : 1;
+    const rSpread = avgSpread > 0 ? r2(spread / avgSpread) : 1;
+    const closePos = spread > 0.01 ? r2(((last.ltp - last.lo) / spread) * 100) : 50; // 0=low, 100=high
+
+    let signal = null;
+    let bias = 'NEUTRAL';
+    let score = 50;
+    let explanation = '';
+
+    if (rvol >= 1.35 && closePos >= 68 && (last.pct > 0.2 || last.ltp > last.open) && rSpread >= 0.9) {
+      signal = '🚀 Sign of Strength (SOS Markup)';
+      bias = 'BULLISH';
+      score = Math.min(98, Math.round(70 + rvol * 6 + (last.flowPct > 0 ? 10 : 0)));
+      explanation = `Strong institutional demand: ${rvol}x volume closing in top ${100 - closePos}% of range with ${last.flowPct >= 0 ? '+' : ''}${last.flowPct}% broker flow.`;
+    } else if (rvol >= 1.4 && closePos >= 58 && last.pct <= 0.5 && last.flowPct >= 0) {
+      signal = '💎 Stopping Volume (Absorption)';
+      bias = 'BULLISH';
+      score = Math.min(96, Math.round(68 + rvol * 6 + Math.min(12, last.flowPct * 0.5)));
+      explanation = `Smart money absorbing panic selling: ${rvol}x high volume yet closed at ${closePos}% of bar range.`;
+    } else if (rvol <= 0.65 && rSpread <= 0.85 && last.ltp >= avgClose * 0.98 && last.flowPct >= -2) {
+      signal = '🔕 No Supply / Supply Dry-Up (Test)';
+      bias = 'BULLISH';
+      score = Math.min(90, Math.round(72 + (1 - rvol) * 20));
+      explanation = `Sellers exhausted (${rvol}x low volume, tight spread ${rSpread}x) while holding near/above mean Rs ${r2(avgClose)}.`;
+    } else if (rvol >= 1.35 && closePos <= 35 && rSpread >= 1.0) {
+      signal = '⚠️ Upthrust / Distribution Trap';
+      bias = 'BEARISH';
+      score = Math.min(96, Math.round(70 + rvol * 6 + (last.flowPct < 0 ? 10 : 0)));
+      explanation = `Supply overcoming demand: ${rvol}x heavy volume rejected off high (closed at ${closePos}% of range).`;
+    } else if (targetSym) {
+      signal = last.pct >= 0 ? '🟡 Neutral Effort (Balanced)' : '🟠 Mild Supply Pressure';
+      bias = last.pct >= 0 ? 'NEUTRAL' : 'BEARISH';
+      score = 55;
+      explanation = `Volume ${rvol}x avg, Spread ${rSpread}x avg, Close at ${closePos}% of bar range, Broker Flow ${last.flowPct}%.`;
+    }
+
+    if (!signal) continue;
+
+    const item = {
+      sym,
+      name: last.name,
+      date: latestDate,
+      signal,
+      bias,
+      score,
+      ltp: r2(last.ltp),
+      pct: r2(last.pct),
+      rvol,
+      rSpread,
+      closePosPct: closePos,
+      turnoverCr: r2(last.amt / 1e7),
+      brokerFlowPct: last.flowPct,
+      entryPrice: r2(last.ltp),
+      stopLoss: r2(last.ltp * 0.94),
+      target1: r2(last.ltp * 1.10),
+      explanation
+    };
+    if (bias === 'BULLISH' || (targetSym && bias === 'NEUTRAL')) bullish.push(item);
+    else bearish.push(item);
+  }
+
+  bullish.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
+  bearish.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
+  return {
+    ok: true,
+    sessionDate: latestDate,
+    bullishCount: bullish.length,
+    bearishCount: bearish.length,
+    bullish: bullish.slice(0, limit),
+    bearish: bearish.slice(0, Math.min(limit, 8))
+  };
+}
+
+app.get('/api/scanner/vsa', (req, res) => {
+  try {
+    const sym = String(req.query.sym || req.query.symbol || '').toUpperCase().trim();
+    const limit = Math.max(1, Math.min(25, parseInt(req.query.limit, 10) || 10));
+    res.json(scanVsaSignals(limit, sym));
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/telegram/notify-canslim', async (req, res) => {
   try {
     const { sym, setup, ltp, pct, rvol, stopLoss, target1, force = false } = req.body || {};
