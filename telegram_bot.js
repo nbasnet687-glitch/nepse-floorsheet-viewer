@@ -39,7 +39,9 @@ const BOT_COMMANDS = [
   { command: 'scan',      description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
   { command: 'watchlist', description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
   { command: 'news',      description: 'Latest stock news & sentiment (/news NABIL)' },
-  { command: 'ai',        description: 'Ask Newman AI Copilot with Open LLM + MCP' },
+  { command: 'algo',      description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
+  { command: 'train',     description: 'Run new self-training evolution cycle (/train NABIL)' },
+  { command: 'ai',        description: 'Ask Newman AI (Claude-style universal assistant)' },
   { command: 'status',    description: 'NEPSE clock, synced sessions & Ollama status' }
 ];
 
@@ -873,6 +875,56 @@ function createTelegramBotService(deps = {}) {
           `${i + 1}. [${esc(a.sentiment)}] ${esc(a.title)} (${esc(a.source || '')})`
         ).join('\n');
         await sendMessage(chatId, `📰 <b>${esc(sym)} News (${esc(d.sentimentSummary?.overall || 'NEUTRAL')})</b>\n${arts || 'No recent headlines found.'}`, stockInlineButtons(sym));
+        return;
+      }
+
+      if (action === 'algo' || action === 'train') {
+        const sym = (param || 'NABIL').toUpperCase().split(/\s+/)[0];
+        const isTrain = action === 'train';
+        if (isTrain) {
+          await sendMessage(chatId, `🧬 <i>Running evolutionary walk-forward self-training for <b>${esc(sym)}</b> (16 generations × 26 policies)…</i>`);
+        }
+        const d = isTrain
+          ? await localJson('/api/algo/train', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sym, generations: 16, population: 26 })
+            }, 30000)
+          : await localJson(`/api/algo/signal?sym=${encodeURIComponent(sym)}`, {}, 30000);
+
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'Algo training failed')}`);
+          return;
+        }
+        const rec = d.record || {};
+        const sig = d.liveSignal || {};
+        const oos = rec.oosMetrics || {};
+        const trn = rec.trainMetrics || {};
+        const p = rec.bestPolicy || {};
+        const badge = sig.action && sig.action.startsWith('BUY') ? '🟢' : (sig.action && sig.action.startsWith('SELL') ? '🔴' : '🟡');
+
+        await sendMessage(chatId, [
+          `🤖 <b>Self-Training Agentic Algo AI — ${esc(sym)}</b>`,
+          `${badge} Verdict: <b>${esc(sig.action)}</b> (Confidence: <b>${sig.confidencePct}%</b> | Score ${sig.compositeScore} vs Thresh ${sig.buyThreshold})`,
+          `💰 Entry: <b>Rs ${sig.entryPrice}</b> | 🎯 Target: <b>Rs ${sig.takeProfit}</b> (${sig.riskReward}R)`,
+          `🛑 Hard Stop: <b>Rs ${sig.stopLoss}</b> | Trail Stop: Rs ${sig.trailStop} | Break-Even: Rs ${sig.feeBreakEven}`,
+          `⚖️ Quarter-Kelly Position Size: <b>${sig.positionSizePct}%</b> of capital`,
+          ``,
+          `<b>🧬 Self-Training Brain (Cycle #${rec.trainingCycles} • ${rec.totalEpisodes} backtests):</b>`,
+          `• Train (${esc(rec.trainRange)}): Win <b>${trn.winRatePct}%</b> | Ret <b>${trn.totalReturnPct >= 0 ? '+' : ''}${trn.totalReturnPct}%</b> | Sharpe ${trn.sharpe}`,
+          `• Unseen OOS (${esc(rec.oosRange)}): Win <b>${oos.winRatePct}%</b> | Ret <b>${oos.totalReturnPct >= 0 ? '+' : ''}${oos.totalReturnPct}%</b> | Sharpe ${oos.sharpe} | MaxDD ${oos.maxDrawdownPct}%`,
+          `• Learned Genome: EMA(${p.fastEmaChoice}/${p.slowEmaChoice}) • RSI Buy≤${p.rsiBuy} • Z≤${p.zBuy}σ • SL ${p.stopLossPct}% • TP ${p.takeProfitPct}%`
+        ].join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: `🧬 Retrain ${sym}`, callback_data: `train:${sym}` },
+                { text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` },
+                { text: `🧮 Plan ${sym}`, callback_data: `plan:${sym}` }
+              ]
+            ]
+          }
+        });
         return;
       }
 

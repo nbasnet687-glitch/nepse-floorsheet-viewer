@@ -22,6 +22,7 @@ const { ingestFloorsheetFile } = require('./floorsheet_ingest');
 const floorsheetSync = require('./floorsheet_sync');
 const mcpServer      = require('./mcp_server');
 const { createTelegramBotService } = require('./telegram_bot');
+const algoTrainer = require('./algo_self_trainer');
 const cors       = require('cors');
 const multer     = require('multer');
 const path       = require('path');
@@ -3923,6 +3924,42 @@ app.get('/api/market/sector-rotation', (req, res) => {
       totalTurnoverCr: +(curDay.totalAmt / 1e7).toFixed(2),
       sectors
     });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: Self-Training Agentic AI Algo Trading Engine ───────────────────────
+app.get('/api/algo/status', (req, res) => {
+  res.json(algoTrainer.getAlgoStatus());
+});
+
+app.post('/api/algo/train', async (req, res) => {
+  try {
+    const { sym = 'NABIL', generations = 16, population = 26 } = req.body || {};
+    const symbol = String(sym || 'NABIL').toUpperCase().trim();
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(symbol)}`);
+    const cdl = await r.json();
+    if (!cdl || !cdl.ok || !Array.isArray(cdl.candles) || cdl.candles.length < 65) {
+      return res.status(400).json({ ok: false, error: `Not enough historical candles for ${symbol} (need 65+).` });
+    }
+    const result = algoTrainer.trainAlgoAgentForSymbol(symbol, cdl.candles, { generations, population });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/algo/signal', async (req, res) => {
+  try {
+    const symbol = String(req.query.sym || req.query.symbol || 'NABIL').toUpperCase().trim();
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(symbol)}`);
+    const cdl = await r.json();
+    if (!cdl || !cdl.ok || !Array.isArray(cdl.candles) || cdl.candles.length < 65) {
+      return res.status(400).json({ ok: false, error: `Not enough historical candles for ${symbol}.` });
+    }
+    const result = algoTrainer.getAlgoSignalForSymbol(symbol, cdl.candles);
+    res.json(result);
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
