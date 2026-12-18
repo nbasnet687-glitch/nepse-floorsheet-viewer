@@ -18,9 +18,9 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🔄 Update Data' }],
-    [{ text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }, { text: '🎯 Scan Picks' }],
-    [{ text: '⭐ Watchlist' }, { text: '🤖 Algo NHPC' }, { text: '❓ Help' }]
+    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }],
+    [{ text: '🏛️ Fundamental NABIL' }, { text: '🏦 Holding NABIL' }, { text: '📊 Chart NABIL' }],
+    [{ text: '⭐ Watchlist' }, { text: '🤖 Algo NHPC' }, { text: '🔄 Update Data' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -332,9 +332,9 @@ function createTelegramBotService(deps = {}) {
     if (pickRow.length) inline_keyboard.push(pickRow);
     if (planRow.length) inline_keyboard.push(planRow);
     inline_keyboard.push([
-      { text: '🧭 Sector Rotation', callback_data: 'sector:' },
-      { text: '🔄 Update Data', callback_data: 'update:' },
-      { text: '🎯 Scanner', callback_data: 'scan:' }
+      { text: '🧭 Sectors', callback_data: 'sector:' },
+      { text: '🚨 CAN SLIM', callback_data: 'canslim:' },
+      { text: '🔄 Update', callback_data: 'update:' }
     ]);
 
     return { text, extra: { reply_markup: { inline_keyboard } } };
@@ -1359,12 +1359,14 @@ function createTelegramBotService(deps = {}) {
     const btnMap = {
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
+      '🚨 can slim': ['canslim', ''],
       '🏛️ regime': ['regime', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
       '🖥 status': ['status', ''],
       '🏛️ fundamental nabil': ['fundamental', 'NABIL'],
+      '🏦 holding nabil': ['holding', 'NABIL'],
       '🤖 algo nhpc': ['algo', 'NHPC'],
       '📊 chart nabil': ['chart', 'NABIL'],
       '🧮 plan nabil': ['plan', 'NABIL'],
@@ -1373,6 +1375,10 @@ function createTelegramBotService(deps = {}) {
     };
     const mapped = btnMap[raw.toLowerCase()];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
+
+    if (/^(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(raw)) {
+      return dispatchAction(chatId, 'canslim', '');
+    }
 
     if (raw.startsWith('/')) {
       const parts = raw.split(/\s+/);
