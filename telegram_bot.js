@@ -19,31 +19,31 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
     [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🔄 Update Data' }],
-    [{ text: '🎯 Scan Picks' }, { text: '⭐ Watchlist' }, { text: '🏛️ Regime' }],
-    [{ text: '📊 Chart NABIL' }, { text: '🧮 Plan NABIL' }, { text: '❓ Help' }]
+    [{ text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }, { text: '🎯 Scan Picks' }],
+    [{ text: '⭐ Watchlist' }, { text: '🤖 Algo NHPC' }, { text: '❓ Help' }]
   ],
   resize_keyboard: true,
   is_persistent: true
 };
 
 const BOT_COMMANDS = [
-  { command: 'start',     description: 'Open menu buttons & register chat for auto-updates' },
-  { command: 'chart',     description: 'Visual Stock Chart + SMA20 & Entry/Exit (/chart NABIL)' },
-  { command: 'sector',    description: 'Visual NEPSE Sector Rotation & Money Flow chart' },
-  { command: 'update',    description: 'Download latest NEPSE floorsheet & refresh all charts' },
-  { command: 'market',    description: 'Accurate NEPSE market breadth, turnover & top movers' },
-  { command: 'regime',    description: 'Pro Trader Regime, Sizing Multiplier & A+ Setups' },
-  { command: 'stock',     description: 'Floorsheet LTP, VWAP, OHLC & Broker Flow (/stock NABIL)' },
-  { command: 'plan',      description: 'Buffett + Jim Simons + Wall St Entry/Exit (/plan NABIL)' },
-  { command: 'candle',    description: 'Candle & Volume Forecast (/candle NABIL)' },
-  { command: 'scan',      description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
-  { command: 'watchlist', description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
-  { command: 'news',      description: 'Latest stock news & sentiment (/news NABIL)' },
-  { command: 'live',      description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
-  { command: 'algo',      description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
-  { command: 'train',     description: 'Run new self-training evolution cycle (/train NABIL)' },
-  { command: 'ai',        description: 'Ask Newman AI (Claude-style universal assistant)' },
-  { command: 'status',    description: 'NEPSE clock, synced sessions & Ollama status' }
+  { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
+  { command: 'sector',      description: 'Sector Rotation Chart: Leading, Improving & Lagging sectors' },
+  { command: 'chart',       description: 'Candlestick Chart + SMA20/EMA50 & Entry/Exit (/chart NABIL)' },
+  { command: 'live',        description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
+  { command: 'algo',        description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
+  { command: 'train',       description: 'Run new self-training evolution cycle (/train NABIL)' },
+  { command: 'update',      description: 'Download latest NEPSE floorsheet & refresh all charts' },
+  { command: 'market',      description: 'Accurate NEPSE market breadth, turnover & top movers' },
+  { command: 'stock',       description: 'Floorsheet LTP, VWAP, OHLC & Broker Flow (/stock NABIL)' },
+  { command: 'plan',        description: 'Buffett + Jim Simons + Wall St Entry/Exit (/plan NABIL)' },
+  { command: 'candle',      description: 'Candle & Volume Forecast (/candle NABIL)' },
+  { command: 'scan',        description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
+  { command: 'watchlist',   description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
+  { command: 'news',        description: 'Latest stock news & sentiment (/news NABIL)' },
+  { command: 'ai',          description: 'Ask Newman AI (Claude-style universal assistant)' },
+  { command: 'status',      description: 'NEPSE clock, synced sessions & Ollama status' }
 ];
 
 function createTelegramBotService(deps = {}) {
@@ -233,14 +233,14 @@ function createTelegramBotService(deps = {}) {
       reply_markup: {
         inline_keyboard: [
           [
+            { text: `🏛️ Fund ${s}`, callback_data: `fundamental:${s}` },
             { text: `📊 Chart ${s}`, callback_data: `chart:${s}` },
-            { text: `🧮 Plan ${s}`, callback_data: `plan:${s}` },
-            { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` }
+            { text: `🤖 Algo ${s}`, callback_data: `algo:${s}` }
           ],
           [
+            { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` },
             { text: `📰 News ${s}`, callback_data: `news:${s}` },
-            { text: `📈 Refresh ${s}`, callback_data: `stock:${s}` },
-            { text: `🧠 AI ${s}`, callback_data: `ai:Should I buy ${s} today?` }
+            { text: `🧭 Sectors`, callback_data: `sector:` }
           ]
         ]
       }
@@ -653,41 +653,118 @@ function createTelegramBotService(deps = {}) {
           }
         };
 
-        const lines = top.slice(0, 8).map(s =>
-          `${phaseIcon(s.phase)} <b>${esc(s.sector)}</b>: ${s.turnoverCr}Cr (${s.sharePct}%) | Δ<b>${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%</b> | Avg ${s.avgPct >= 0 ? '+' : ''}${s.avgPct}% | Flow ${s.brokerFlowPct >= 0 ? '+' : ''}${s.brokerFlowPct}% | Top: <code>${esc(s.leader?.sym || '-')}</code>`
-        );
+        const fmtSecLine = (s) =>
+          `• <b>${esc(s.sector)}</b>: Rs ${s.turnoverCr}Cr (${s.sharePct}%) | Δ<b>${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%</b> | Avg ${s.avgPct >= 0 ? '+' : ''}${s.avgPct}% | Flow ${s.brokerFlowPct >= 0 ? '+' : ''}${s.brokerFlowPct}% | Leader: <code>${esc(s.leader?.sym || '-')}</code>`;
 
-        const caption = [
-          `🧭 <b>NEPSE Sector Rotation &amp; Money Flow</b>`,
-          `📅 ${esc(sr.sessionDate)} (vs ${sr.comparedAgainstDays}D avg) • Total: <b>Rs ${sr.totalTurnoverCr} Cr</b>`,
-          `🟢 Leading Inflow • 🔵 Improving • 🟡 Weakening • 🔴 Lagging`,
-          ``,
-          ...lines
+        const leading   = sr.sectors.filter(s => s.phase.startsWith('LEADING'));
+        const improving = sr.sectors.filter(s => s.phase.startsWith('IMPROVING'));
+        const weakening = sr.sectors.filter(s => s.phase.startsWith('WEAKENING') || s.phase === 'NEUTRAL');
+        const lagging   = sr.sectors.filter(s => s.phase.startsWith('LAGGING'));
+
+        const photoCaption = [
+          `🧭 <b>NEPSE Sector Rotation Chart</b> (${esc(sr.sessionDate)})`,
+          `💰 Total Turnover: <b>Rs ${sr.totalTurnoverCr} Cr</b> (vs ${sr.comparedAgainstDays}D avg)`,
+          `🟢 Leading: <b>${leading.length}</b> • 🔵 Improving: <b>${improving.length}</b> • 🟡 Weakening/Neutral: <b>${weakening.length}</b> • 🔴 Lagging: <b>${lagging.length}</b>`
         ].join('\n');
 
-        const leaders = top
+        const detailReport = [
+          `🧭 <b>FULL NEPSE SECTOR ROTATION BREAKDOWN (${esc(sr.sessionDate)})</b>`,
+          ``,
+          `🟢 <b>LEADING SECTORS (MONEY INFLOW — STRONGEST):</b>`,
+          leading.length ? leading.map(fmtSecLine).join('\n') : `<i>None in strong leading inflow today.</i>`,
+          ``,
+          `🔵 <b>IMPROVING SECTORS (ACCUMULATING / ROTATING IN):</b>`,
+          improving.length ? improving.map(fmtSecLine).join('\n') : `<i>None rotating into improving phase today.</i>`,
+          ``,
+          `🟡 <b>WEAKENING / NEUTRAL SECTORS (HOLD / WATCH):</b>`,
+          weakening.length ? weakening.map(fmtSecLine).join('\n') : `<i>None in neutral/weakening zone.</i>`,
+          ``,
+          `🔴 <b>LAGGING SECTORS (MONEY OUTFLOW — AVOID CHASING):</b>`,
+          lagging.length ? lagging.map(fmtSecLine).join('\n') : `<i>None in heavy lagging outflow today.</i>`,
+          ``,
+          `<i>Tap any top rotating-in sector leader below for Full Fundamental Analysis or Candlestick Chart:</i>`
+        ].join('\n');
+
+        const leaders = [...leading, ...improving, ...top]
           .filter(s => s.leader && s.leader.sym)
-          .sort((a, b) => b.rotationDeltaPct - a.rotationDeltaPct)
-          .slice(0, 3)
-          .map(s => s.leader.sym);
+          .map(s => s.leader.sym)
+          .filter((v, i, arr) => arr.indexOf(v) === i)
+          .slice(0, 3);
 
         const inline_keyboard = [];
         if (leaders.length) {
+          inline_keyboard.push(leaders.map(sym => ({ text: `🏛️ Fund ${sym}`, callback_data: `fundamental:${sym}` })));
           inline_keyboard.push(leaders.map(sym => ({ text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` })));
-          inline_keyboard.push(leaders.map(sym => ({ text: `🧮 Plan ${sym}`, callback_data: `plan:${sym}` })));
         }
         inline_keyboard.push([
           { text: '📊 Market Summary', callback_data: 'market:' },
-          { text: '🎯 Full Scanner', callback_data: 'scan:' }
+          { text: '⚡ Live NEPSE', callback_data: 'live:' }
         ]);
         const sectorKb = { reply_markup: { inline_keyboard } };
 
         try {
           const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
-          await sendPhoto(chatId, png, `nepse_sector_rotation_${sr.sessionDate}.png`, caption, sectorKb);
-        } catch (imgErr) {
-          await sendMessage(chatId, `${caption}\n\n<i>(Chart image renderer busy: ${esc(imgErr.message)})</i>`, sectorKb);
+          await sendPhoto(chatId, png, `nepse_sector_rotation_${sr.sessionDate}.png`, photoCaption);
+        } catch (imgErr) {}
+        await sendMessage(chatId, detailReport, sectorKb);
+        return;
+      }
+
+      if (action === 'fundamental' || action === 'fund') {
+        const sym = (param || 'NABIL').toUpperCase().split(/\s+/)[0];
+        const [d, liveRes] = await Promise.all([
+          localJson(`/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`, {}, 25000),
+          localJson(`/api/nepse/live?sym=${encodeURIComponent(sym)}`, {}, 10000).catch(() => null)
+        ]);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || `Fundamental analysis unavailable for ${sym}`)}`);
+          return;
         }
+        const f = d.fundamentals || {};
+        const fsStats = d.floorsheetStats || {};
+        const audit = d.antigravityAudit || {};
+        const wb = d.warrenBuffett || {};
+        const js = d.jimSimons || {};
+        const jp = js.entryExitPlan || {};
+        const ws = d.wallStreetHighWinRate || {};
+        const wp = ws.entryExitPlan || {};
+        const live = liveRes && liveRes.ok ? liveRes.stock : null;
+
+        const ltp = live?.ltp ?? f.marketPrice ?? fsStats.ltp ?? 'N/A';
+        const pct = live?.pct ?? f.pctChange ?? fsStats.pct ?? 0;
+        const mcapArba = f.marketCap ? r2(Number(f.marketCap) / 1e9) : null;
+        const roePct = (f.eps && f.bvps && Number(f.bvps) > 0) ? r2((Number(f.eps) / Number(f.bvps)) * 100) : null;
+        const wbInsights = Array.isArray(wb.actionableInsights) ? wb.actionableInsights.map(x => `• ${esc(x)}`).join('\n') : '';
+        const strengths = Array.isArray(audit.strengths) && audit.strengths.length ? `\n✅ <b>Strengths:</b> ${esc(audit.strengths.slice(0, 3).join(' | '))}` : '';
+        const risks = Array.isArray(audit.risks) && audit.risks.length ? `\n⚠️ <b>Risks:</b> ${esc(audit.risks.slice(0, 3).join(' | '))}` : '';
+
+        await sendMessage(chatId, [
+          `🏛️ <b>FULL FUNDAMENTAL ANALYSIS — ${esc(sym)}</b>`,
+          `🏢 <b>${esc(d.companyName || f.companyName || sym)}</b> | Sector: <b>${esc(f.sector || 'NEPSE')}</b>`,
+          `💰 LTP: <b>Rs ${ltp}</b> (${pct >= 0 ? '+' : ''}${pct}%) | 52W Range: Rs ${f.low52w ?? '-'} – ${f.high52w ?? '-'}`,
+          `📊 120D Avg: Rs ${f.avg120 ?? '-'} | 180D Avg: Rs ${f.avg180 ?? '-'}${mcapArba ? ` | MCap: <b>Rs ${mcapArba} Arba</b>` : ''}`,
+          ``,
+          `<b>1️⃣ Core Financial Ratios (${esc(f.source || 'Live')}):</b>`,
+          `• EPS: <b>Rs ${f.eps ?? 'N/A'}</b>${f.epsNote ? ` (${esc(f.epsNote)})` : ''}`,
+          `• P/E Ratio: <b>${f.pe ?? 'N/A'}x</b> | Book Value (BVPS): <b>Rs ${f.bvps ?? 'N/A'}</b> | P/B: <b>${f.pbv ?? 'N/A'}x</b>`,
+          `• Implied ROE: <b>${roePct !== null ? roePct + '%' : 'N/A'}</b> | 1Y Yield: <b>${f.yield1yr ?? 'N/A'}%</b>`,
+          `• Dividend History: Cash <b>${f.cashDivPct ?? 0}%</b> + Bonus <b>${f.bonusDivPct ?? 0}%</b> = Total <b>${f.totalDivPct ?? 0}%</b>`,
+          `• Antigravity Audit: <b>${esc(audit.verdict || 'ANALYZED')}</b> (${audit.score ?? '-'}/100) | Broker Flow: <b>${fsStats.top3BrokerNetFlowPct ?? 0}%</b>${strengths}${risks}`,
+          ``,
+          `<b>2️⃣ Warren Buffett Value Check:</b>`,
+          `• Intrinsic Value: <b>${esc(wb.intrinsicValueText || 'N/A')}</b>`,
+          `• Price vs BVPS: ${esc(wb.priceVsBvpsText || 'N/A')}`,
+          `• Margin of Safety: <b>${esc(wb.marginOfSafetyText || 'N/A')}</b>`,
+          wbInsights,
+          ``,
+          `<b>3️⃣ Jim Simons Quant Plan (${esc(js.signal || 'WAIT')}):</b>`,
+          `• Entry: <b>Rs ${jp.entryPrice || js.idealBuyPrice || '-'}</b> | T1: <b>Rs ${jp.exitTarget1 || js.meanTarget || '-'}</b> | Stop: <b>Rs ${jp.stopLoss || js.quantStop || '-'}</b>`,
+          `• Z-Score: ${js.zScore ?? '-'}σ | RSI(14): ${js.rsi14 ?? '-'} | SMA20: Rs ${js.sma20 ?? '-'}`,
+          ``,
+          `<b>4️⃣ Wall St Connors RSI(2) (${esc(ws.signal || 'WAIT')}):</b>`,
+          `• Entry: <b>Rs ${wp.entryPrice || ws.entryPrice || '-'}</b> | T1: <b>Rs ${wp.exitTarget1 || ws.exitTarget || '-'}</b> | Stop: <b>Rs ${wp.stopLoss || ws.stopLoss || '-'}</b>`,
+          `• 2024–26 Backtest Win Rate: <b>${ws.backtestWinRatePct ?? 'N/A'}%</b> (${ws.backtestWins || 0}/${ws.backtestTrades || 0})`
+        ].filter(Boolean).join('\n'), stockInlineButtons(sym));
         return;
       }
 
@@ -1013,6 +1090,8 @@ function createTelegramBotService(deps = {}) {
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
       '🖥 status': ['status', ''],
+      '🏛️ fundamental nabil': ['fundamental', 'NABIL'],
+      '🤖 algo nhpc': ['algo', 'NHPC'],
       '📊 chart nabil': ['chart', 'NABIL'],
       '🧮 plan nabil': ['plan', 'NABIL'],
       '🕯️ candle nabil': ['candle', 'NABIL'],
