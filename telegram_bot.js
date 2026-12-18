@@ -594,6 +594,50 @@ function createTelegramBotService(deps = {}) {
       }
 
       if (action === 'sector' || action === 'sectors' || action === 'rotation') {
+        if (param && param.trim()) {
+          action = 'sector_stocks';
+        }
+      }
+
+      if (action === 'sector_stocks') {
+        const q = String(param || '').trim();
+        const d = await localJson(`/api/market/sector-stocks?sector=${encodeURIComponent(q)}`, {}, 15000);
+        if (!d || !d.ok || !d.sector) {
+          const avail = Array.isArray(d?.availableSectors) ? d.availableSectors.join(', ') : 'HydroPower, Commercial Banks, Development Banks, Finance, Microfinance, Life Insurance, Non-Life Insurance, Manufacturing, Investment, Hotels & Tourism, Trading';
+          await sendMessage(chatId, `❌ Sector <b>${esc(q)}</b> not found.\n\nTry typing any sector name:\n<code>${esc(avail)}</code>`);
+          return;
+        }
+        const s = d.sector;
+        const phaseIcon = s.phase.startsWith('LEADING') ? '🟢' : (s.phase.startsWith('IMPROVING') ? '🔵' : (s.phase.startsWith('LAGGING') ? '🔴' : '🟡'));
+        const list = (s.topStocks || []).slice(0, 14).map((x, idx) => {
+          const em = x.pct > 0 ? '🟢' : (x.pct < 0 ? '🔴' : '⚪');
+          return `${idx + 1}. ${em} <b>${esc(x.sym)}</b>: Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Turn <b>${x.turnoverCr}Cr</b> | Vol ${Number(x.qty || 0).toLocaleString()}`;
+        }).join('\n');
+
+        const top3 = (s.topStocks || []).slice(0, 3).map(x => x.sym);
+        const kb = [];
+        if (top3.length) {
+          kb.push(top3.map(sym => ({ text: `🏛️ Fund ${sym}`, callback_data: `fundamental:${sym}` })));
+          kb.push(top3.map(sym => ({ text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` })));
+        }
+        kb.push([{ text: '🧭 All Sector Rotation', callback_data: 'sector:' }]);
+
+        await sendMessage(chatId, [
+          `${phaseIcon} <b>${esc(s.sector)} — Sector Stocks &amp; Rotation</b>`,
+          `📅 ${esc(d.asOfDate || d.sessionDate)} (${esc(d.dataSource || 'Daily')})`,
+          `📊 Phase: <b>${esc(s.phase)}</b> | Δ<b>${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%</b> vs 5D Avg`,
+          `💰 Turnover: <b>Rs ${s.turnoverCr} Cr</b> (${s.sharePct}% share) | Avg Chg: <b>${s.avgPct >= 0 ? '+' : ''}${s.avgPct}%</b>`,
+          `📈 Adv: <b>${s.adv}</b> | 📉 Dec: <b>${s.dec}</b> | Total Scrips: <b>${s.stocks}</b>`,
+          ``,
+          `<b>Top Active Stocks in ${esc(s.sector)}:</b>`,
+          list || 'No active trades found.',
+          ``,
+          `<i>Tap any stock below or type a symbol like <code>${esc(top3[0] || 'NABIL')}</code></i>`
+        ].join('\n'), { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'sector' || action === 'sectors' || action === 'rotation') {
         const sr = await localJson('/api/market/sector-rotation');
         if (!sr || !sr.ok || !Array.isArray(sr.sectors) || !sr.sectors.length) {
           await sendMessage(chatId, `❌ ${esc(sr?.error || 'Sector rotation data unavailable')}`);
@@ -1107,6 +1151,11 @@ function createTelegramBotService(deps = {}) {
       return dispatchAction(chatId, cmd, rest);
     }
 
+    // Direct sector name shortcut (e.g. typing "hydro", "commercial banks", "finance", "microfinance", "life insurance")
+    if (/^(hydro|hydropower|power|bank|banks|commercial\s*banks?|development\s*banks?|dev\s*banks?|finance|microfinance|micro|laghubitta|life\s*insurance|life|non[\s-]*life(\s*insurance)?|insurance|manufacturing|mfg|hotels?(\s*&?\s*tourism)?|investment|trading|others?)$/i.test(raw)) {
+      return dispatchAction(chatId, 'sector_stocks', raw);
+    }
+
     // Direct stock symbol shortcut (e.g. typing "NABIL" or "CIT")
     if (/^[A-Za-z][A-Za-z0-9]{1,11}$/.test(raw)) {
       return dispatchAction(chatId, 'stock', raw.toUpperCase());
@@ -1201,8 +1250,23 @@ function createTelegramBotService(deps = {}) {
     if (!cfg.token || !cfg.chatId) {
       return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
     }
-    const mkt = await buildMarketSummaryPayload();
-    await sendMessage(cfg.chatId, `🔔 <b>Market Update (${esc(reason)})</b>\n\n${mkt.text}`, mkt.extra);
+    const [mkt, sr] = await Promise.all([
+      buildMarketSummaryPayload(),
+      localJson('/api/market/sector-rotation').catch(() => null)
+    ]);
+    let secBlock = '';
+    if (sr && sr.ok && Array.isArray(sr.sectors)) {
+      const lead = sr.sectors.filter(s => s.phase.startsWith('LEADING')).map(s => `${s.sector} (+${s.rotationDeltaPct}%, ${s.leader?.sym || '-'})`).slice(0, 3);
+      const imp  = sr.sectors.filter(s => s.phase.startsWith('IMPROVING')).map(s => `${s.sector} (${s.rotationDeltaPct >= 0 ? '+' : ''}${s.rotationDeltaPct}%, ${s.leader?.sym || '-'})`).slice(0, 3);
+      const lag  = sr.sectors.filter(s => s.phase.startsWith('LAGGING')).map(s => `${s.sector} (${s.rotationDeltaPct}%)`).slice(0, 3);
+      secBlock = [
+        `\n🧭 <b>Daily Sector Rotation (${esc(sr.sessionDate)}):</b>`,
+        lead.length ? `🟢 Leading: ${esc(lead.join(' • '))}` : '',
+        imp.length  ? `🔵 Improving: ${esc(imp.join(' • '))}` : '',
+        lag.length  ? `🔴 Lagging: ${esc(lag.join(' • '))}` : ''
+      ].filter(Boolean).join('\n');
+    }
+    await sendMessage(cfg.chatId, `🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}`, mkt.extra);
     state.lastPushAt = new Date().toISOString();
     return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
   }

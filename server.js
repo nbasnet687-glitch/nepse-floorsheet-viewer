@@ -3839,91 +3839,181 @@ function inferNepseSector(st) {
   return 'Others';
 }
 
-app.get('/api/market/sector-rotation', (req, res) => {
-  try {
-    const dates = getSyncedDatesList();
-    if (!dates.length) return res.status(404).json({ ok: false, error: 'No synced floorsheet sessions available' });
-    const recentDates = dates.slice(-6); // latest + up to 5 prior sessions
-    const latestDate = recentDates[recentDates.length - 1];
-    const priorDates = recentDates.slice(0, -1);
+function matchNepseSectorQuery(query, availableSectors) {
+  const q = String(query || '').toLowerCase().trim();
+  if (!q) return null;
+  const aliasMap = [
+    [/^(hydro|hydropower|power|energy|water)$/, 'HydroPower'],
+    [/^(bank|banks|commercial|commercial\s*bank|commercial\s*banks|cb)$/, 'Commercial Banks'],
+    [/^(dev|dev\s*bank|development|development\s*bank|development\s*banks|bikas)$/, 'Development Banks'],
+    [/^(fin|finance)$/, 'Finance'],
+    [/^(micro|microfinance|laghubitta|mf)$/, 'Microfinance'],
+    [/^(life|life\s*insurance|li)$/, 'Life Insurance'],
+    [/^(non[\s-]*life|nonlife|non[\s-]*life\s*insurance|nli|insurance)$/, 'Non-Life Insurance'],
+    [/^(mfg|manuf|manufacturing|cement|production)$/, 'Manufacturing'],
+    [/^(hotel|hotels|tourism|hotels\s*&?\s*tourism)$/, 'Hotels & Tourism'],
+    [/^(inv|invest|investment)$/, 'Investment'],
+    [/^(trade|trading)$/, 'Trading'],
+    [/^(other|others)$/, 'Others']
+  ];
+  for (const [re, target] of aliasMap) {
+    if (re.test(q)) {
+      const found = availableSectors.find(s => s.sector.toLowerCase() === target.toLowerCase());
+      if (found) return found;
+    }
+  }
+  return availableSectors.find(s => s.sector.toLowerCase().includes(q)) || null;
+}
 
-    const aggDay = (d) => {
-      const loaded = floorsheetSync.loadDay(d, false);
-      const stocks = loaded?.dayData?.stocks || [];
-      let totalAmt = 0;
-      const bySec = {};
-      for (const s of stocks) {
-        const sec = inferNepseSector(s);
-        if (sec === 'Mutual Fund / Bond') continue;
-        const amt = Number(s.amt || 0);
-        totalAmt += amt;
-        if (!bySec[sec]) bySec[sec] = { sector: sec, amt: 0, stocks: 0, adv: 0, dec: 0, pctSum: 0, netFlowAmt: 0, leader: null };
-        const rec = bySec[sec];
-        rec.amt += amt;
-        rec.stocks++;
-        const pct = Number(s.pct || 0);
-        rec.pctSum += pct;
-        if (pct > 0.05) rec.adv++;
-        else if (pct < -0.05) rec.dec++;
+async function computeDailySectorRotation() {
+  const dates = getSyncedDatesList();
+  const recentDates = dates.slice(-6);
+  let latestDate = recentDates.length ? recentDates[recentDates.length - 1] : '';
+  let priorDates = recentDates.length > 1 ? recentDates.slice(0, -1) : [];
 
-        const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? x[1] : Number(x) || 0).sort((a, b) => b - a);
-        const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? x[1] : Number(x) || 0).sort((a, b) => b - a);
-        const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
-        rec.netFlowAmt += top3Net;
+  const aggStocksList = (stocks) => {
+    let totalAmt = 0;
+    const bySec = {};
+    for (const s of stocks) {
+      const sec = inferNepseSector(s);
+      if (sec === 'Mutual Fund / Bond') continue;
+      const amt = Number(s.amt ?? s.turnover ?? 0);
+      totalAmt += amt;
+      if (!bySec[sec]) bySec[sec] = { sector: sec, amt: 0, stocks: 0, adv: 0, dec: 0, pctSum: 0, netFlowAmt: 0, leader: null, items: [] };
+      const rec = bySec[sec];
+      rec.amt += amt;
+      rec.stocks++;
+      const pct = Number(s.pct || 0);
+      rec.pctSum += pct;
+      if (pct > 0.05) rec.adv++;
+      else if (pct < -0.05) rec.dec++;
 
-        if (!rec.leader || amt > rec.leader.amt) {
-          rec.leader = { sym: s.sym, ltp: s.ltp, pct: +pct.toFixed(2), amt, amtCr: +(amt / 1e7).toFixed(2) };
-        }
-      }
-      return { totalAmt, bySec };
-    };
+      const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? x[1] : Number(x) || 0).sort((a, b) => b - a);
+      const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? x[1] : Number(x) || 0).sort((a, b) => b - a);
+      const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
+      rec.netFlowAmt += top3Net;
 
-    const curDay = aggDay(latestDate);
-    const priorShares = {};
-    for (const pd of priorDates) {
-      const p = aggDay(pd);
-      if (p.totalAmt <= 0) continue;
-      for (const [sec, rec] of Object.entries(p.bySec)) {
-        if (!priorShares[sec]) priorShares[sec] = [];
-        priorShares[sec].push((rec.amt / p.totalAmt) * 100);
+      const item = {
+        sym: String(s.sym || '').toUpperCase(),
+        name: s.name || s.sym,
+        ltp: Number(s.ltp || 0),
+        pct: +pct.toFixed(2),
+        qty: Number(s.qty ?? s.volume ?? 0),
+        amt,
+        turnoverCr: +(amt / 1e7).toFixed(2)
+      };
+      rec.items.push(item);
+      if (!rec.leader || amt > rec.leader.amt) {
+        rec.leader = { sym: item.sym, ltp: item.ltp, pct: item.pct, amt, amtCr: item.turnoverCr };
       }
     }
+    return { totalAmt, bySec };
+  };
 
-    const sectors = Object.values(curDay.bySec).map(rec => {
-      const sharePct = curDay.totalAmt > 0 ? +((rec.amt / curDay.totalAmt) * 100).toFixed(2) : 0;
-      const pArr = priorShares[rec.sector] || [];
-      const avgPriorShare = pArr.length ? (pArr.reduce((a, b) => a + b, 0) / pArr.length) : sharePct;
-      const rotationDeltaPct = +(sharePct - avgPriorShare).toFixed(2);
-      const avgPct = rec.stocks > 0 ? +(rec.pctSum / rec.stocks).toFixed(2) : 0;
-      const brokerFlowPct = rec.amt > 0 ? +((rec.netFlowAmt / rec.amt) * 100).toFixed(1) : 0;
+  const aggDay = (d) => {
+    const loaded = floorsheetSync.loadDay(d, false);
+    return aggStocksList(loaded?.dayData?.stocks || []);
+  };
 
-      let phase = 'NEUTRAL';
-      if (rotationDeltaPct > 0.3 && (avgPct >= 0 || brokerFlowPct >= 2)) phase = 'LEADING (INFLOW)';
-      else if (rotationDeltaPct > 0 || brokerFlowPct >= 4) phase = 'IMPROVING (ACCUMULATING)';
-      else if (rotationDeltaPct < -0.5 && avgPct < 0) phase = 'LAGGING (OUTFLOW)';
-      else if (avgPct < 0) phase = 'WEAKENING';
+  // Daily Live Auto-Update: if live NEPSE feed has a newer trading date than last synced floorsheet, use it automatically!
+  let curDay = null;
+  let dataSource = 'Synced NEPSE Floorsheet';
+  let asOfDate = latestDate;
+  try {
+    const live = await nepseLive.getLiveNepseMarket(false);
+    if (live && live.ok && Array.isArray(live.stocks) && live.stocks.length > 50 && (!latestDate || (live.tradeDate && live.tradeDate > latestDate))) {
+      curDay = aggStocksList(live.stocks);
+      priorDates = dates.slice(-5);
+      latestDate = live.tradeDate || latestDate;
+      asOfDate = live.asOfDate || latestDate;
+      dataSource = live.source || 'Live NEPSE Daily Feed';
+    }
+  } catch (e) {}
 
-      return {
-        sector: rec.sector,
-        turnoverCr: +(rec.amt / 1e7).toFixed(2),
-        sharePct,
-        rotationDeltaPct,
-        avgPct,
-        brokerFlowPct,
-        adv: rec.adv,
-        dec: rec.dec,
-        stocks: rec.stocks,
-        phase,
-        leader: rec.leader
-      };
-    }).sort((a, b) => b.turnoverCr - a.turnoverCr);
+  if (!curDay) {
+    if (!latestDate) throw new Error('No NEPSE market sessions available');
+    curDay = aggDay(latestDate);
+  }
 
+  const priorShares = {};
+  for (const pd of priorDates) {
+    const p = aggDay(pd);
+    if (p.totalAmt <= 0) continue;
+    for (const [sec, rec] of Object.entries(p.bySec)) {
+      if (!priorShares[sec]) priorShares[sec] = [];
+      priorShares[sec].push((rec.amt / p.totalAmt) * 100);
+    }
+  }
+
+  const sectors = Object.values(curDay.bySec).map(rec => {
+    const sharePct = curDay.totalAmt > 0 ? +((rec.amt / curDay.totalAmt) * 100).toFixed(2) : 0;
+    const pArr = priorShares[rec.sector] || [];
+    const avgPriorShare = pArr.length ? (pArr.reduce((a, b) => a + b, 0) / pArr.length) : sharePct;
+    const rotationDeltaPct = +(sharePct - avgPriorShare).toFixed(2);
+    const avgPct = rec.stocks > 0 ? +(rec.pctSum / rec.stocks).toFixed(2) : 0;
+    const brokerFlowPct = rec.amt > 0 ? +((rec.netFlowAmt / rec.amt) * 100).toFixed(1) : 0;
+
+    let phase = 'NEUTRAL';
+    if (rotationDeltaPct > 0.3 && (avgPct >= 0 || brokerFlowPct >= 2)) phase = 'LEADING (INFLOW)';
+    else if (rotationDeltaPct > 0 || brokerFlowPct >= 4) phase = 'IMPROVING (ACCUMULATING)';
+    else if (rotationDeltaPct < -0.5 && avgPct < 0) phase = 'LAGGING (OUTFLOW)';
+    else if (avgPct < 0) phase = 'WEAKENING';
+
+    const topStocks = rec.items.sort((a, b) => b.amt - a.amt).slice(0, 20);
+
+    return {
+      sector: rec.sector,
+      turnoverCr: +(rec.amt / 1e7).toFixed(2),
+      sharePct,
+      rotationDeltaPct,
+      avgPct,
+      brokerFlowPct,
+      adv: rec.adv,
+      dec: rec.dec,
+      stocks: rec.stocks,
+      phase,
+      leader: rec.leader,
+      topStocks
+    };
+  }).sort((a, b) => b.turnoverCr - a.turnoverCr);
+
+  return {
+    ok: true,
+    sessionDate: latestDate,
+    asOfDate,
+    dataSource,
+    comparedAgainstDays: priorDates.length,
+    totalTurnoverCr: +(curDay.totalAmt / 1e7).toFixed(2),
+    sectors
+  };
+}
+
+app.get('/api/market/sector-rotation', async (req, res) => {
+  try {
+    res.json(await computeDailySectorRotation());
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/market/sector-stocks', async (req, res) => {
+  try {
+    const q = String(req.query.sector || req.query.q || '').trim();
+    const sr = await computeDailySectorRotation();
+    const matched = matchNepseSectorQuery(q, sr.sectors);
+    if (!matched) {
+      return res.status(404).json({
+        ok: false,
+        error: `Sector "${q}" not found`,
+        availableSectors: sr.sectors.map(s => s.sector)
+      });
+    }
     res.json({
       ok: true,
-      sessionDate: latestDate,
-      comparedAgainstDays: priorDates.length,
-      totalTurnoverCr: +(curDay.totalAmt / 1e7).toFixed(2),
-      sectors
+      sessionDate: sr.sessionDate,
+      asOfDate: sr.asOfDate,
+      dataSource: sr.dataSource,
+      sector: matched
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
