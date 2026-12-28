@@ -24,6 +24,8 @@ const mcpServer      = require('./mcp_server');
 const { createTelegramBotService } = require('./telegram_bot');
 const algoTrainer = require('./algo_self_trainer');
 const nepseLive   = require('./nepse_live_extractor');
+const naasaX      = require('./naasa_x_ai');
+const zlib        = require('zlib');
 const cors       = require('cors');
 const multer     = require('multer');
 const path       = require('path');
@@ -44,10 +46,35 @@ const IS_CLOUD = !!(
 );
 const PORTS = IS_CLOUD ? [PORT] : Array.from(new Set([PORT, 3000, 8080].filter(Boolean)));
 
-// ─── Middleware ───────────────────────────────────────────────────────────────
+// ─── Middleware (Production Security Headers + CORS) ─────────────────────────
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=()');
+  next();
+});
 app.use(cors({ origin: '*' }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Fast native Gzip for index.html (cuts ~1.9MB transfer down to ~420KB = 4x faster load)
+app.get(['/', '/index.html'], (req, res, next) => {
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  const indexPath = path.join(__dirname, 'index.html');
+  if (!acceptEnc.includes('gzip') || !fs.existsSync(indexPath)) return next();
+  try {
+    const raw = fs.readFileSync(indexPath);
+    zlib.gzip(raw, { level: 6 }, (err, gz) => {
+      if (err) return next();
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.send(gz);
+    });
+  } catch (e) { next(); }
+});
 
 // ─── Security Guard: Block Sensitive Server & Config Files ────────────────────
 app.use((req, res, next) => {
@@ -4575,6 +4602,61 @@ app.post('/api/telegram/notify-canslim', async (req, res) => {
     res.json({ ok: true, notified: true, count: scan.count, signals: scan.signals });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: Naasa X 3.0 AI Model (Ask X AI Radar + NepSphere Market Map) ───────
+app.get('/api/naasa-x/analyze', async (req, res) => {
+  try {
+    const sym = String(req.query.sym || req.query.symbol || 'NABIL').toUpperCase().trim();
+    const [cdlRes, liveRes, fundRes] = await Promise.all([
+      fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(sym)}`).then(r => r.json()).catch(() => null),
+      nepseLive.getLiveNepseMarket(false).catch(() => null),
+      fetch(`http://127.0.0.1:${PORT}/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`).then(r => r.json()).catch(() => null)
+    ]);
+    if (!cdlRes || !cdlRes.ok || !Array.isArray(cdlRes.candles) || cdlRes.candles.length < 22) {
+      return res.status(400).json({ ok: false, error: `Insufficient candle history for ${sym}` });
+    }
+    const lv = (liveRes && liveRes.ok && Array.isArray(liveRes.stocks)) ? liveRes.stocks.find(x => x.sym === sym) : null;
+    const f = fundRes?.fundamentals || {};
+    const fsStats = fundRes?.floorsheetStats || {};
+    const out = naasaX.runNaasaXAnalysis(sym, cdlRes.candles, {
+      companyName: lv?.name || fundRes?.companyName || sym,
+      ltp: lv?.ltp || fsStats.ltp || f.marketPrice,
+      pct: lv?.pct ?? f.pctChange ?? fsStats.pct,
+      brokerFlowPct: fsStats.top3BrokerNetFlowPct || 0,
+      pe: f.pe || 0,
+      pbv: f.pbv || 0
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/naasa-x/nepsphere', async (req, res) => {
+  try {
+    let stocks = [], sessionDate = '', source = '';
+    try {
+      const lv = await nepseLive.getLiveNepseMarket(false);
+      if (lv && lv.ok && Array.isArray(lv.stocks) && lv.stocks.length > 30) {
+        stocks = lv.stocks;
+        sessionDate = lv.asOfDate || lv.tradeDate || '';
+        source = lv.source || 'Live NEPSE Feed';
+      }
+    } catch (e) {}
+    if (!stocks.length) {
+      const dates = getSyncedDatesList();
+      if (dates.length) {
+        sessionDate = dates[dates.length - 1];
+        const loaded = floorsheetSync.loadDay(sessionDate, false);
+        stocks = loaded?.dayData?.stocks || [];
+        source = 'Synced NEPSE Floorsheet';
+      }
+    }
+    res.json(naasaX.buildNepSphereData(stocks, sessionDate, source));
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 

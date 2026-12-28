@@ -28,6 +28,7 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'naasax',      description: 'Naasa X 3.0 AI Radar (Supertrend, MACD, BB, Broker Flow)' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
   { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
@@ -936,6 +937,35 @@ function createTelegramBotService(deps = {}) {
           solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : '',
           `\n<i>Custom Date: <code>/broker ${esc(bNo)} ${esc(d.fromDate)} ${esc(d.toDate)}</code></i>`
         ].filter(Boolean).join('\n'), { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'naasax' || action === 'xai') {
+        const sym = (param || 'NABIL').toUpperCase().split(/\s+/)[0];
+        const d = await localJson(`/api/naasa-x/analyze?sym=${encodeURIComponent(sym)}`, {}, 20000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || `Naasa X AI analysis failed for ${sym}`)}`);
+          return;
+        }
+        const r = d.radar || {};
+        const tp = d.tradePlan || {};
+        const sc = d.subScores || {};
+        await sendMessage(chatId, [
+          `⚡ <b>NAASA X 3.0 AI RADAR — ${esc(d.sym)}</b>`,
+          `🏢 ${esc(d.companyName)} | LTP: <b>Rs ${d.ltp}</b> (${d.pct >= 0 ? '+' : ''}${d.pct}%)`,
+          `${d.verdictBadge} <b>Score: ${d.naasaXScore}/100 — ${esc(d.verdict)}</b>`,
+          `📊 Sub-Scores: Tech <b>${sc.technical}</b> • Flow <b>${sc.brokerFlow}</b> • Fund <b>${sc.fundamental}</b>`,
+          ``,
+          `<b>🛰️ Multi-Indicator Radar:</b>`,
+          `• Supertrend(10,3): <b>${esc(r.supertrend?.trend)}</b> @ Rs ${r.supertrend?.value}${r.supertrend?.flipped ? ' 🔥 FLIP' : ''}`,
+          `• MACD(12,26,9): <b>${esc(r.macd?.trend)}</b> (${r.macd?.histogram >= 0 ? '+' : ''}${r.macd?.histogram}) | RSI(14): <b>${r.rsi14}</b>`,
+          `• Bollinger(20,2): <b>${esc(r.bollinger?.state)}</b> (Rs ${r.bollinger?.lower} – ${r.bollinger?.upper})`,
+          `• EMA20/50: Rs ${r.ema20} / ${r.ema50} | RVol: <b>${r.rvol}x</b> | Broker Flow: <b>${r.brokerFlowPct >= 0 ? '+' : ''}${r.brokerFlowPct}%</b>`,
+          ``,
+          `<b>🎯 Trade Plan:</b> Entry <b>Rs ${tp.entry}</b> | Stop <b>Rs ${tp.stopLoss}</b> | T1 <b>Rs ${tp.target1}</b> (${tp.riskReward}R) | T2 Rs ${tp.target2}`,
+          ``,
+          `💬 <b>Ask X AI Brief:</b>\n<i>${esc(d.askXSummary)}</i>`
+        ].join('\n'), stockInlineButtons(sym));
         return;
       }
 

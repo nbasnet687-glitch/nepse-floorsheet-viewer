@@ -42960,7 +42960,7 @@ window.openTelegramBotPanel = function() {
 
   function switchPtdTab(tab) {
     PTD_TAB = tab || 'overview';
-    ['overview', 'holding', 'sector', 'algo'].forEach(t => {
+    ['overview', 'naasax', 'holding', 'sector', 'algo'].forEach(t => {
       const pane = document.getElementById('ptd-pane-' + t);
       const btn = document.getElementById('ptd-tabbtn-' + t);
       if (pane) pane.style.display = (t === PTD_TAB) ? 'block' : 'none';
@@ -42997,9 +42997,10 @@ window.openTelegramBotPanel = function() {
     h += '<button class="cb" onclick="toggleProTraderDesk()" style="padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700">✕</button>';
     h += '</div></div>';
 
-    // Organized 4-Tab Bar inside Pro Trader Desk
+    // Organized 5-Tab Bar inside Pro Trader Desk
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
     h += '<button id="ptd-tabbtn-overview" class="cb" onclick="switchPtdTab(\'overview\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">📊 Overview &amp; Sizer</button>';
+    h += '<button id="ptd-tabbtn-naasax" class="cb" onclick="switchPtdTab(\'naasax\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">⚡ Naasa X AI</button>';
     h += '<button id="ptd-tabbtn-holding" class="cb" onclick="switchPtdTab(\'holding\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🏦 Broker Holding</button>';
     h += '<button id="ptd-tabbtn-sector" class="cb" onclick="switchPtdTab(\'sector\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🧭 Sector Rotation</button>';
     h += '<button id="ptd-tabbtn-algo" class="cb" onclick="switchPtdTab(\'algo\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🤖 Algo AI &amp; Journal</button>';
@@ -43056,6 +43057,19 @@ window.openTelegramBotPanel = function() {
     });
     h += '</div></div></div>'; // close overview pane
 
+    // TAB 2: Naasa X 3.0 AI Model (Ask X AI Radar + NepSphere Bubble Map)
+    h += '<div id="ptd-pane-naasax" style="display:none">';
+    h += '<div style="display:grid;grid-template-columns:1.1fr 1fr;gap:12px">';
+    h += '<div style="padding:14px 16px;border-radius:12px;background:var(--card);border:1px solid color-mix(in srgb,#38bdf8 40%,var(--bd));font-size:12px">';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px"><b style="color:#38bdf8;font-size:13.5px">⚡ Naasa X 3.0 AI Radar (Ask X AI)</b>';
+    h += '<div style="display:flex;gap:6px"><input id="nxSymInp" value="NABIL" placeholder="Symbol" style="width:86px;padding:4px 8px;font-weight:800;text-transform:uppercase;background:var(--bg);color:var(--tx)">';
+    h += '<button class="p" onclick="runNaasaXAnalyzer()" style="padding:4px 12px;font-size:11.5px;font-weight:800">⚡ Ask X AI</button></div></div>';
+    h += '<div id="nxAnalyzeOut" style="color:var(--mu)">Loading Naasa X AI Radar for NABIL…</div></div>';
+    h += '<div style="padding:14px 16px;border-radius:12px;background:var(--card);border:1px solid color-mix(in srgb,#10b981 35%,var(--bd));font-size:12px">';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="color:#10b981;font-size:13.5px">🌐 NepSphere Live Market Bubbles</b><button class="cb" onclick="loadNepSphere()" style="padding:3px 9px;font-size:11px;font-weight:700">🔄 Refresh</button></div>';
+    h += '<div id="nxNepSphereOut" style="color:var(--mu)">Loading NepSphere bubbles…</div></div>';
+    h += '</div></div>';
+
     // TAB 3: Sector Rotation Heatmap
     h += '<div id="ptd-pane-sector" style="display:none">';
     h += '<div id="wsSectorRotationBox" style="padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--bd);font-size:12px">';
@@ -43105,10 +43119,67 @@ window.openTelegramBotPanel = function() {
     panel.innerHTML = h;
     switchPtdTab(PTD_TAB);
     calcProDeskPosition();
+    runNaasaXAnalyzer('NABIL');
+    loadNepSphere();
     loadWsSectorRotation();
     loadWsBrokerHolding();
     renderWsJournal();
     loadWsAlgoStatus();
+  }
+
+  async function runNaasaXAnalyzer(overrideSym) {
+    const out = document.getElementById('nxAnalyzeOut');
+    const inp = document.getElementById('nxSymInp');
+    if (overrideSym && inp) inp.value = overrideSym;
+    const sym = String((inp && inp.value) || 'NABIL').trim().toUpperCase();
+    if (!out) return;
+    out.innerHTML = '<span style="color:#38bdf8">⚡ Running Naasa X 3.0 AI Radar (Supertrend, MACD, Bollinger, RSI, Broker Flow) for <b>' + esc(sym) + '</b>…</span>';
+    try {
+      const r = await fetch(wsApiBase() + '/api/naasa-x/analyze?sym=' + encodeURIComponent(sym));
+      const d = await r.json();
+      if (!d || !d.ok) { out.innerHTML = '<span style="color:#ef4444">❌ ' + esc(d && d.error ? d.error : 'Unavailable') + '</span>'; return; }
+      const col = d.naasaXScore >= 72 ? '#10b981' : (d.naasaXScore >= 60 ? '#38bdf8' : (d.naasaXScore <= 42 ? '#ef4444' : '#f59e0b'));
+      const rd = d.radar || {};
+      const tp = d.tradePlan || {};
+      const sc = d.subScores || {};
+      out.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
+        '<div><b style="font-size:14px">' + esc(d.sym) + '</b> <span style="color:var(--mu)">Rs ' + d.ltp + ' (' + (d.pct >= 0 ? '+' : '') + d.pct + '%)</span><div style="font-size:11.5px;font-weight:900;color:' + col + '">' + esc(d.verdictBadge + ' ' + d.verdict) + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:8px"><div style="width:46px;height:46px;border-radius:50%;border:3px solid ' + col + ';display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;color:' + col + '">' + d.naasaXScore + '</div>' +
+        '<button class="cb" onclick="applyWsAlgoToSizer(' + tp.entry + ',' + tp.stopLoss + ',' + tp.target1 + ',\'' + esc(d.sym) + '\');switchPtdTab(\'overview\')" style="padding:4px 8px;font-size:10.5px;font-weight:800;border-color:#38bdf8;color:#38bdf8">⚖️ Fill Sizer</button></div></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px">' +
+        '<div style="padding:6px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--bd)"><div style="font-size:10px;color:var(--mu)">SUPERTREND</div><b style="color:' + (rd.supertrend?.trend === 'BULLISH' ? '#10b981' : '#ef4444') + '">' + esc(rd.supertrend?.trend || '-') + ' @ ' + (rd.supertrend?.value || '-') + '</b></div>' +
+        '<div style="padding:6px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--bd)"><div style="font-size:10px;color:var(--mu)">MACD / RSI14</div><b>' + esc(rd.macd?.trend || '-') + ' • RSI ' + rd.rsi14 + '</b></div>' +
+        '<div style="padding:6px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--bd)"><div style="font-size:10px;color:var(--mu)">FLOW / RVOL</div><b>' + (rd.brokerFlowPct >= 0 ? '+' : '') + rd.brokerFlowPct + '% • ' + rd.rvol + 'x</b></div></div>' +
+        '<div style="font-size:11.5px;color:var(--tx);margin-bottom:6px">Entry <b>Rs ' + tp.entry + '</b> • Stop <b style="color:#ef4444">Rs ' + tp.stopLoss + '</b> • T1 <b style="color:#10b981">Rs ' + tp.target1 + '</b> (' + tp.riskReward + 'R) • T2 Rs ' + tp.target2 + ' <span style="color:var(--mu)">(Tech ' + sc.technical + ' / Flow ' + sc.brokerFlow + ' / Fund ' + sc.fundamental + ')</span></div>' +
+        '<div style="padding:8px 10px;border-radius:9px;background:color-mix(in srgb,#38bdf8 8%,var(--bg));border:1px solid color-mix(in srgb,#38bdf8 25%,var(--bd));font-size:11.5px;line-height:1.45;color:var(--tx)">💬 ' + esc(d.askXSummary) + '</div>';
+    } catch (e) {
+      out.innerHTML = '<span style="color:#ef4444">Error: ' + esc(e.message) + '</span>';
+    }
+  }
+
+  async function loadNepSphere() {
+    const out = document.getElementById('nxNepSphereOut');
+    if (!out) return;
+    try {
+      const r = await fetch(wsApiBase() + '/api/naasa-x/nepsphere');
+      const d = await r.json();
+      if (!d || !d.ok || !Array.isArray(d.bubbles)) { out.innerHTML = '<span style="color:#ef4444">NepSphere unavailable.</span>'; return; }
+      const cInfo = '<div style="font-size:11px;color:var(--mu);margin-bottom:8px">Click any bubble to run <b>Naasa X AI</b> • 🟢 +Circuit: <b>' + (d.positiveCircuits?.length || 0) + '</b> • 🔴 -Circuit: <b>' + (d.negativeCircuits?.length || 0) + '</b></div>';
+      const bubblesHtml = '<div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;justify-content:center;max-height:220px;overflow-y:auto;padding:4px">' +
+        d.bubbles.slice(0, 24).map(b => {
+          const bg = b.pct > 0.1 ? 'rgba(16,185,129,0.22)' : (b.pct < -0.1 ? 'rgba(244,63,94,0.22)' : 'rgba(148,163,184,0.16)');
+          const bd = b.pct > 0.1 ? '#10b981' : (b.pct < -0.1 ? '#f43f5e' : '#64748b');
+          const sz = Math.max(52, Math.min(84, b.size));
+          return '<button onclick="runNaasaXAnalyzer(\'' + esc(b.sym) + '\')" title="' + esc(b.name) + ' | Rs ' + b.ltp + ' | Turn ' + b.turnoverCr + 'Cr" style="width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;background:' + bg + ';border:1.5px solid ' + bd + ';color:var(--tx);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:2px;line-height:1.15">' +
+            '<b style="font-size:10.5px">' + esc(b.sym) + '</b>' +
+            '<span style="font-size:9.5px;color:' + bd + ';font-weight:800">' + (b.pct >= 0 ? '+' : '') + b.pct + '%</span>' +
+            '<span style="font-size:8.5px;opacity:.75">' + b.turnoverCr + 'Cr</span></button>';
+        }).join('') + '</div>';
+      out.innerHTML = cInfo + bubblesHtml;
+    } catch (e) {
+      out.innerHTML = '<span style="color:#ef4444">Error: ' + esc(e.message) + '</span>';
+    }
   }
 
   function toggleWsHoldCustomDate() {
@@ -43424,6 +43495,8 @@ window.openTelegramBotPanel = function() {
   window.loadWsSectorRotation = loadWsSectorRotation;
   window.loadWsBrokerHolding = loadWsBrokerHolding;
   window.switchPtdTab = switchPtdTab;
+  window.runNaasaXAnalyzer = runNaasaXAnalyzer;
+  window.loadNepSphere = loadNepSphere;
   window.toggleWsHoldCustomDate = toggleWsHoldCustomDate;
   window.triggerCanSlimTelegramAlert = triggerCanSlimTelegramAlert;
   window.runWsAlgoTrain = runWsAlgoTrain;
