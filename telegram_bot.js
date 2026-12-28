@@ -18,9 +18,9 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '⚡ Ask X AI' }, { text: '📊 Market' }, { text: '🧭 Sectors' }],
-    [{ text: '🚨 CAN SLIM' }, { text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }],
-    [{ text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }, { text: '🤖 Algo NHPC' }]
+    [{ text: '⚡ Ask X AI' }, { text: '🗺️ Heatmap' }, { text: '📊 Market' }],
+    [{ text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }, { text: '🕯️ VSA' }],
+    [{ text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -28,6 +28,7 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
   { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
@@ -942,6 +943,123 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'heatmap') {
+        const filterRaw = String(param || '').trim().toLowerCase();
+        const hm = await localJson('/api/naasa-x/heatmap', {}, 15000);
+        if (!hm || !hm.ok || !Array.isArray(hm.sectors) || !hm.sectors.length) {
+          await sendMessage(chatId, `❌ ${esc(hm?.error || 'Heatmap data unavailable')}`);
+          return;
+        }
+        let chosenSectors = hm.sectors.slice(0, 8);
+        let perSec = 4;
+        let titleScope = 'All Sectors';
+        if (filterRaw && filterRaw !== 'all') {
+          const matched = hm.sectors.filter(s => s.sector.toLowerCase().includes(filterRaw));
+          if (matched.length) {
+            chosenSectors = matched.slice(0, 2);
+            perSec = 12;
+            titleScope = matched[0].sector;
+          }
+        }
+        const items = [];
+        const meta = {};
+        for (const sec of chosenSectors) {
+          for (const st of (sec.stocks || []).slice(0, perSec)) {
+            items.push({ g: sec.sector, s: st.sym, v: Math.max(0.3, st.turnoverCr) });
+            meta[st.sym] = { p: st.pct, v: st.turnoverCr, ltp: st.ltp };
+          }
+        }
+        const titleText = `NEPSE Naasa X Heatmap — ${titleScope} (${hm.sessionDate}) | Rs ${hm.totalTurnoverCr} Cr`;
+        const chartJs = `(function(){
+          var M = ${JSON.stringify(meta)};
+          return {
+            type: 'treemap',
+            data: {
+              datasets: [{
+                label: 'NEPSE',
+                tree: ${JSON.stringify(items)},
+                key: 'v',
+                groups: ['g', 's'],
+                spacing: 1.5,
+                borderWidth: 1.5,
+                borderColor: '#0b1120',
+                backgroundColor: function(ctx) {
+                  if (!ctx.raw || ctx.raw.l === 0) return '#0f172a';
+                  var it = M[ctx.raw.g];
+                  if (!it) return '#334155';
+                  var p = it.p || 0;
+                  if (p >= 4) return '#065f46';
+                  if (p >= 1.5) return '#047857';
+                  if (p > 0.05) return '#10b981';
+                  if (p <= -4) return '#7f1d1d';
+                  if (p <= -1.5) return '#b91c1c';
+                  if (p < -0.05) return '#ef4444';
+                  return '#334155';
+                },
+                captions: { display: true, color: '#e2e8f0', font: { size: 11, weight: 'bold' }, padding: 4 },
+                labels: {
+                  display: true,
+                  color: '#ffffff',
+                  font: { size: 11, weight: 'bold' },
+                  formatter: function(ctx) {
+                    if (!ctx.raw || ctx.raw.l === 0) return '';
+                    var sym = ctx.raw.g;
+                    var it = M[sym];
+                    if (!it) return sym || '';
+                    return [sym, (it.p >= 0 ? '+' : '') + it.p + '%', it.v + 'Cr'];
+                  }
+                }
+              }]
+            },
+            options: {
+              layout: { padding: 10 },
+              plugins: {
+                title: { display: true, text: ${JSON.stringify(titleText)}, color: '#f8fafc', font: { size: 14, weight: 'bold' } },
+                legend: { display: false }
+              }
+            }
+          };
+        })()`;
+
+        const secSummary = chosenSectors.slice(0, 6).map(s => {
+          const em = s.avgPct > 0.05 ? '🟢' : (s.avgPct < -0.05 ? '🔴' : '⚪');
+          return `${em} <b>${esc(s.sector)}</b>: Rs ${s.totalTurnoverCr}Cr (${s.avgPct >= 0 ? '+' : ''}${s.avgPct}%)`;
+        }).join('\n');
+
+        const caption = [
+          `🗺️ <b>NEPSE Naasa X Market Heatmap — ${esc(titleScope)}</b>`,
+          `📅 ${esc(hm.sessionDate)} • Total: <b>Rs ${hm.totalTurnoverCr} Cr</b>`,
+          ``,
+          secSummary,
+          `\n<i>Filter any sector: <code>/heatmap hydro</code> • <code>/heatmap bank</code></i>`
+        ].join('\n');
+
+        const hmKb = {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '🗺️ All', callback_data: 'heatmap:all' },
+                { text: '🏦 Banks', callback_data: 'heatmap:commercial' },
+                { text: '⚡ Hydro', callback_data: 'heatmap:hydro' },
+                { text: '💰 Finance', callback_data: 'heatmap:finance' }
+              ],
+              [
+                { text: '🧭 Sector Rotation', callback_data: 'sector:' },
+                { text: '⚡ Ask X AI', callback_data: 'xchat:' }
+              ]
+            ]
+          }
+        };
+
+        try {
+          const png = await renderQuickChartPng(chartJs, 960, 580, '3');
+          await sendPhoto(chatId, png, `nepse_naasa_x_heatmap.png`, caption, hmKb);
+        } catch (imgErr) {
+          await sendMessage(chatId, `${caption}\n\n<i>(Heatmap renderer busy: ${esc(imgErr.message)})</i>`, hmKb);
+        }
+        return;
+      }
+
       if (action === 'xchat') {
         if (param === 'off') {
           state.naasaXChatUsers.delete(chatId);
@@ -1628,6 +1746,7 @@ function createTelegramBotService(deps = {}) {
       '🕯️ vsa': ['vsa', ''],
       '🏛️ regime': ['regime', ''],
       '⚡ ask x ai': ['xchat', ''],
+      '🗺️ heatmap': ['heatmap', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
@@ -1643,6 +1762,9 @@ function createTelegramBotService(deps = {}) {
     const mapped = btnMap[raw.toLowerCase()];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
 
+    if (/^(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(raw)) {
+      return dispatchAction(chatId, 'heatmap', raw.replace(/^(heat\s*map|heatmap)/i, '').trim());
+    }
     if (/^(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(raw)) {
       return dispatchAction(chatId, 'canslim', '');
     }
