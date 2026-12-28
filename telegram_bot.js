@@ -151,7 +151,7 @@ function createTelegramBotService(deps = {}) {
 
   async function renderQuickChartPng(chartConfig, width = 960, height = 540, version = '3') {
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 15000);
+    const tid = setTimeout(() => ctrl.abort(), 22000);
     try {
       const r = await fetch('https://quickchart.io/chart', {
         method: 'POST',
@@ -944,6 +944,7 @@ function createTelegramBotService(deps = {}) {
       }
 
       if (action === 'heatmap') {
+        tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }, '', 4000).catch(() => {});
         const filterRaw = String(param || '').trim().toLowerCase();
         const hm = await localJson('/api/naasa-x/heatmap', {}, 15000);
         if (!hm || !hm.ok || !Array.isArray(hm.sectors) || !hm.sectors.length) {
@@ -1738,38 +1739,40 @@ function createTelegramBotService(deps = {}) {
     const raw = String(msg.text || '').trim();
     if (!raw) return;
 
-    // Map Reply Keyboard tap buttons cleanly to actions
+    // Map Reply Keyboard tap buttons cleanly to actions (strip Unicode \uFE0F variation selectors so iOS/Android/Desktop all match!)
+    const stripVs = (s) => String(s || '').replace(/\uFE0F/g, '').toLowerCase().trim();
     const btnMap = {
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
       '🚨 can slim': ['canslim', ''],
-      '🕯️ vsa': ['vsa', ''],
-      '🏛️ regime': ['regime', ''],
+      '🕯 vsa': ['vsa', ''],
+      '🏛 regime': ['regime', ''],
       '⚡ ask x ai': ['xchat', ''],
-      '🗺️ heatmap': ['heatmap', ''],
+      '🗺 heatmap': ['heatmap', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
       '🖥 status': ['status', ''],
-      '🏛️ fundamental nabil': ['fundamental', 'NABIL'],
+      '🏛 fundamental nabil': ['fundamental', 'NABIL'],
       '🏦 holding nabil': ['holding', 'NABIL'],
       '🤖 algo nhpc': ['algo', 'NHPC'],
       '📊 chart nabil': ['chart', 'NABIL'],
       '🧮 plan nabil': ['plan', 'NABIL'],
-      '🕯️ candle nabil': ['candle', 'NABIL'],
+      '🕯 candle nabil': ['candle', 'NABIL'],
       '❓ help': ['help', '']
     };
-    const mapped = btnMap[raw.toLowerCase()];
+    const normRaw = stripVs(raw);
+    const mapped = btnMap[normRaw];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
 
-    if (/^(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(raw)) {
-      return dispatchAction(chatId, 'heatmap', raw.replace(/^(heat\s*map|heatmap)/i, '').trim());
+    if (/^[^\w/]*(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'heatmap', normRaw.replace(/^[^\w/]*(heat\s*map|heatmap)/i, '').trim());
     }
-    if (/^(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(raw)) {
+    if (/^[^\w/]*(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(normRaw)) {
       return dispatchAction(chatId, 'canslim', '');
     }
-    if (/^vsa(\s+[A-Za-z0-9]+)?$/i.test(raw)) {
-      return dispatchAction(chatId, 'vsa', raw.replace(/^vsa/i, '').trim());
+    if (/^[^\w/]*vsa(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'vsa', normRaw.replace(/^[^\w/]*vsa/i, '').trim());
     }
 
     if (raw.startsWith('/')) {
