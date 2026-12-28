@@ -4660,6 +4660,141 @@ app.get('/api/naasa-x/nepsphere', async (req, res) => {
   }
 });
 
+// ─── API: Conversational Naasa X 3.0 AI Chat ("Ask X AI") ───────────────────
+app.post('/api/naasa-x/chat', async (req, res) => {
+  try {
+    const { question, message, sessionId = 'naasax_default', clearHistory = false } = req.body || {};
+    const q = String(question || message || '').trim();
+    const sessKey = `nx_${String(sessionId).slice(0, 60)}`;
+    if (clearHistory) {
+      NEWMAN_CHAT_SESSIONS.delete(sessKey);
+      if (!q) return res.json({ ok: true, answer: '⚡ Naasa X AI chat memory cleared. Ask me about any NEPSE stock, broker, Supertrend, or market trend!', model: 'Naasa X 3.0 AI' });
+    }
+    if (!q) return res.status(400).json({ ok: false, error: 'question is required' });
+
+    // 1. Detect stock symbols & broker numbers mentioned in the user's message
+    const stopWords = new Set(['WHAT','WHEN','WHERE','WHICH','SHOULD','COULD','WOULD','ABOUT','TODAY','BUY','SELL','HOLD','STOCK','STOCKS','NEPSE','NAASA','SUPERTREND','MACD','RSI','MARKET','PRICE','TARGET','STOP','LOSS','BROKER','SECTOR','HYDRO','BANK','CHART','FLOW','AI','XAI','THE','AND','FOR','WITH','FROM','THIS','THAT','GIVE','SHOW','TELL','BEST','TOP']);
+    const liveData = await nepseLive.getLiveNepseMarket(false).catch(() => null);
+    const knownSet = new Set(Object.keys(NEPSE_SECTOR_OVERRIDES || {}));
+    if (liveData && liveData.ok && Array.isArray(liveData.stocks)) {
+      liveData.stocks.forEach(s => { if (s.sym) knownSet.add(s.sym.toUpperCase()); });
+    }
+    const tokens = (q.toUpperCase().match(/\b[A-Z][A-Z0-9]{1,9}\b/g) || []).filter(t => !stopWords.has(t) && knownSet.has(t));
+    const syms = Array.from(new Set(tokens)).slice(0, 2);
+
+    // 2. Gather live Naasa X Radar + NepSphere context
+    const naasaReports = [];
+    for (const sym of syms) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${PORT}/api/naasa-x/analyze?sym=${encodeURIComponent(sym)}`);
+        const d = await r.json();
+        if (d && d.ok) naasaReports.push(d);
+      } catch (e) {}
+    }
+
+    let nepSphere = null;
+    if (!naasaReports.length || /market|nepsphere|bubble|top|mover|gainer|circuit|trend|today|best/i.test(q)) {
+      try {
+        const nsStocks = (liveData && liveData.ok && liveData.stocks) ? liveData.stocks : [];
+        if (nsStocks.length) nepSphere = naasaX.buildNepSphereData(nsStocks, liveData.asOfDate || liveData.tradeDate, liveData.source);
+      } catch (e) {}
+    }
+
+    const naasaSystemPrompt = [
+      'You are Ask X AI — the conversational AI assistant of the Naasa X 3.0 NEPSE trading platform.',
+      'Explain complex NEPSE market data (Supertrend, MACD, Bollinger Bands, RSI, Broker Accumulation, NepSphere bubbles, Entry/Stop/Target) in clear, friendly, plain-language trader insights.',
+      'Always cite exact live numbers from the Naasa X Radar data below when available. You can also answer any general finance, trading, or everyday question clearly.',
+      naasaReports.length ? ('\nLive Naasa X 3.0 Stock Radar:\n' + naasaReports.map(r => JSON.stringify({
+        sym: r.sym, ltp: r.ltp, pct: r.pct, score: r.naasaXScore, verdict: r.verdict,
+        supertrend: r.radar.supertrend, macd: r.radar.macd, bollinger: r.radar.bollinger,
+        rsi14: r.radar.rsi14, rvol: r.radar.rvol, brokerFlowPct: r.radar.brokerFlowPct,
+        tradePlan: r.tradePlan
+      })).join('\n')) : '',
+      nepSphere ? ('\nLive NepSphere Market Map (' + nepSphere.sessionDate + '): TopTurnover=' + JSON.stringify(nepSphere.bubbles.slice(0, 6).map(b => ({ sym: b.sym, ltp: b.ltp, pct: b.pct, turnCr: b.turnoverCr }))) + '; +Circuits=' + nepSphere.positiveCircuits.length + '; -Circuits=' + nepSphere.negativeCircuits.length) : ''
+    ].filter(Boolean).join('\n');
+
+    const history = getSessionHistory(sessKey);
+    const messages = [...history, { role: 'user', content: q }];
+
+    // 3. Try Cloud/Local LLM Pipeline with Naasa X persona & live data
+    let aiRes = await queryAnthropicClaude(naasaSystemPrompt, messages);
+    if (!aiRes) {
+      aiRes = await queryOpenAICompatibleCloud(
+        'https://api.groq.com/openai/v1/chat/completions',
+        String(process.env.GROQ_API_KEY || '').trim(),
+        process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        'naasa-x-groq', naasaSystemPrompt, messages
+      );
+    }
+    if (!aiRes) aiRes = await queryGoogleGeminiCloud(naasaSystemPrompt, messages);
+    if (!aiRes) {
+      aiRes = await queryOpenAICompatibleCloud(
+        'https://openrouter.ai/api/v1/chat/completions',
+        String(process.env.OPENROUTER_API_KEY || '').trim(),
+        process.env.OPENROUTER_MODEL || 'anthropic/claude-3.5-sonnet',
+        'naasa-x-openrouter', naasaSystemPrompt, messages
+      );
+    }
+    if (!aiRes) aiRes = await queryLocalOllamaChat(naasaSystemPrompt, messages, '', '', 60000);
+
+    if (aiRes && aiRes.answer) {
+      appendSessionHistory(sessKey, q, aiRes.answer);
+      return res.json({
+        ok: true,
+        answer: aiRes.answer,
+        model: `Naasa X AI (${aiRes.model})`,
+        symbolsAnalyzed: syms,
+        naasaReports
+      });
+    }
+
+    // 4. Smart Deterministic Ask X AI Fallback (works 100% offline/cloud even with zero API keys!)
+    if (naasaReports.length) {
+      const reply = naasaReports.map(r => {
+        const rd = r.radar || {};
+        const tp = r.tradePlan || {};
+        return [
+          `⚡ **${r.sym} — Naasa X AI Score: ${r.naasaXScore}/100 (${r.verdict})**`,
+          r.askXSummary,
+          `• **Indicators:** Supertrend ${rd.supertrend?.trend} @ Rs ${rd.supertrend?.value} | MACD ${rd.macd?.trend} | RSI(14) ${rd.rsi14} | Bollinger ${rd.bollinger?.state}`,
+          `• **Plan:** Entry Rs ${tp.entry} | Stop Rs ${tp.stopLoss} | Target 1 Rs ${tp.target1} (${tp.riskReward}R) | Target 2 Rs ${tp.target2}`
+        ].join('\n');
+      }).join('\n\n');
+      appendSessionHistory(sessKey, q, reply);
+      return res.json({ ok: true, answer: reply, model: 'Naasa X 3.0 AI Radar', symbolsAnalyzed: syms, naasaReports });
+    }
+
+    if (nepSphere && nepSphere.bubbles.length) {
+      const top5 = nepSphere.bubbles.slice(0, 5).map((b, i) => `${i + 1}. **${b.sym}** — Rs ${b.ltp} (${b.pct >= 0 ? '+' : ''}${b.pct}%) | Turnover Rs ${b.turnoverCr} Cr`).join('\n');
+      const reply = [
+        `⚡ **Ask X AI — Live NEPSE NepSphere Summary (${nepSphere.sessionDate})**`,
+        `Most active stocks by turnover right now:`,
+        top5,
+        `Circuits: 🟢 +${nepSphere.positiveCircuits.length} positive | 🔴 -${nepSphere.negativeCircuits.length} negative.`,
+        `\nAsk me about any specific stock (e.g. *"Should I buy NABIL?"* or *"Check Supertrend on NHPC"*) for a full Naasa X 3.0 Radar breakdown!`
+      ].join('\n');
+      appendSessionHistory(sessKey, q, reply);
+      return res.json({ ok: true, answer: reply, model: 'Naasa X 3.0 NepSphere AI', symbolsAnalyzed: [], naasaReports: [] });
+    }
+
+    const know = await queryUniversalKnowledgeFallback(q);
+    if (know) {
+      appendSessionHistory(sessKey, q, know.answer);
+      return res.json({ ok: true, answer: know.answer, model: `Naasa X AI (${know.model})`, symbolsAnalyzed: [], naasaReports: [] });
+    }
+
+    return res.json({
+      ok: true,
+      answer: `⚡ Ask X AI is ready! Try asking:\n• "Should I buy NABIL today?"\n• "Compare NHPC and CKHL"\n• "What are the top NepSphere movers today?"`,
+      model: 'Naasa X 3.0 AI',
+      symbolsAnalyzed: [],
+      naasaReports: []
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ─── API: Live NEPSE Market Data Extractor (JSON / CSV / TSV) ────────────────
 app.get('/api/nepse/live', async (req, res) => {
   try {

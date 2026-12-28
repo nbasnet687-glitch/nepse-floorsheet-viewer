@@ -18,9 +18,9 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }],
-    [{ text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }],
-    [{ text: '📊 Chart NABIL' }, { text: '🤖 Algo NHPC' }, { text: '🔄 Update Data' }]
+    [{ text: '⚡ Ask X AI' }, { text: '📊 Market' }, { text: '🧭 Sectors' }],
+    [{ text: '🚨 CAN SLIM' }, { text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }],
+    [{ text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }, { text: '🤖 Algo NHPC' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -28,7 +28,8 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
-  { command: 'naasax',      description: 'Naasa X 3.0 AI Radar (Supertrend, MACD, BB, Broker Flow)' },
+  { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
+  { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
   { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
@@ -65,7 +66,8 @@ function createTelegramBotService(deps = {}) {
     lastCommandAt: null,
     lastPushAt: null,
     commandsHandled: 0,
-    abortCtrl: null
+    abortCtrl: null,
+    naasaXChatUsers: new Set()
   };
 
   function loadConfig() {
@@ -940,16 +942,94 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'xchat') {
+        if (param === 'off') {
+          state.naasaXChatUsers.delete(chatId);
+          await sendMessage(chatId, `🚪 <b>Exited Naasa X AI Chat Mode.</b> Back to normal Telegram commands.`, { reply_markup: MAIN_REPLY_KEYBOARD });
+          return;
+        }
+        state.naasaXChatUsers.add(chatId);
+        await sendMessage(chatId, [
+          `⚡ <b>Naasa X 3.0 AI Chat Mode ACTIVATED!</b>`,
+          `Now just type any question directly and I will answer using live <b>Naasa X Radar (Supertrend, MACD, Bollinger, RSI, Broker Flow) + NepSphere</b>!`,
+          ``,
+          `<b>Try asking:</b>`,
+          `• <code>Should I buy NABIL today?</code>`,
+          `• <code>Compare NHPC and CKHL</code>`,
+          `• <code>What are the top NepSphere movers today?</code>`,
+          `• <code>What is Supertrend saying about SHIVM?</code>`,
+          ``,
+          `<i>Tap below or send <code>/exit</code> anytime to leave chat mode.</i>`
+        ].join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '⚡ Ask: Should I buy NABIL?', callback_data: 'xask:Should I buy NABIL today?' },
+                { text: '🌐 Top NepSphere Movers', callback_data: 'xask:What are the top NepSphere movers today?' }
+              ],
+              [
+                { text: '🧹 Clear X AI Memory', callback_data: 'xreset:' },
+                { text: '🚪 Exit X AI Mode', callback_data: 'xchat:off' }
+              ]
+            ]
+          }
+        });
+        return;
+      }
+
+      if (action === 'exit') {
+        state.naasaXChatUsers.delete(chatId);
+        await sendMessage(chatId, `🚪 <b>Exited Naasa X AI Chat Mode.</b>`, { reply_markup: MAIN_REPLY_KEYBOARD });
+        return;
+      }
+
+      if (action === 'xreset') {
+        await localJson('/api/naasa-x/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearHistory: true, sessionId: `tg_${chatId}` })
+        }, 10000);
+        await sendMessage(chatId, `🧹 <b>Naasa X AI conversation memory cleared.</b> Ask me anything!`);
+        return;
+      }
+
+      if (action === 'xask') {
+        const q = String(param || '').trim();
+        if (!q) return dispatchAction(chatId, 'xchat', '');
+        await sendMessage(chatId, `⚡ <i>Ask X AI is analyzing live NEPSE data…</i>`);
+        const d = await localJson('/api/naasa-x/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q, sessionId: `tg_${chatId}` })
+        }, 65000);
+        const syms = Array.isArray(d?.symbolsAnalyzed) ? d.symbolsAnalyzed : [];
+        const kb = [];
+        if (syms.length) {
+          kb.push(syms.slice(0, 2).map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })));
+          kb.push(syms.slice(0, 2).map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })));
+        }
+        kb.push([
+          { text: '🧹 Clear Memory', callback_data: 'xreset:' },
+          { text: '🚪 Exit X AI Mode', callback_data: 'xchat:off' }
+        ]);
+        await sendMessage(chatId, `⚡ <b>Naasa X 3.0 AI (${esc(d?.model || 'Ask X AI')}):</b>\n\n${esc(d?.answer || d?.error || 'No reply')}`, { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
       if (action === 'naasax' || action === 'xai') {
-        const sym = (param || 'NABIL').toUpperCase().split(/\s+/)[0];
+        const trimmed = String(param || '').trim();
+        if (!trimmed) return dispatchAction(chatId, 'xchat', '');
+        if (trimmed.includes(' ')) return dispatchAction(chatId, 'xask', trimmed);
+        const sym = trimmed.toUpperCase();
         const d = await localJson(`/api/naasa-x/analyze?sym=${encodeURIComponent(sym)}`, {}, 20000);
         if (!d || !d.ok) {
-          await sendMessage(chatId, `❌ ${esc(d?.error || `Naasa X AI analysis failed for ${sym}`)}`);
-          return;
+          return dispatchAction(chatId, 'xask', trimmed);
         }
         const r = d.radar || {};
         const tp = d.tradePlan || {};
         const sc = d.subScores || {};
+        const baseBtns = stockInlineButtons(sym).reply_markup.inline_keyboard;
+        baseBtns.push([{ text: `⚡ Chat with Naasa X AI about ${sym}`, callback_data: `xask:Give me a detailed Naasa X AI buy/sell plan for ${sym}` }]);
         await sendMessage(chatId, [
           `⚡ <b>NAASA X 3.0 AI RADAR — ${esc(d.sym)}</b>`,
           `🏢 ${esc(d.companyName)} | LTP: <b>Rs ${d.ltp}</b> (${d.pct >= 0 ? '+' : ''}${d.pct}%)`,
@@ -965,7 +1045,7 @@ function createTelegramBotService(deps = {}) {
           `<b>🎯 Trade Plan:</b> Entry <b>Rs ${tp.entry}</b> | Stop <b>Rs ${tp.stopLoss}</b> | T1 <b>Rs ${tp.target1}</b> (${tp.riskReward}R) | T2 Rs ${tp.target2}`,
           ``,
           `💬 <b>Ask X AI Brief:</b>\n<i>${esc(d.askXSummary)}</i>`
-        ].join('\n'), stockInlineButtons(sym));
+        ].join('\n'), { reply_markup: { inline_keyboard: baseBtns } });
         return;
       }
 
@@ -1547,6 +1627,7 @@ function createTelegramBotService(deps = {}) {
       '🚨 can slim': ['canslim', ''],
       '🕯️ vsa': ['vsa', ''],
       '🏛️ regime': ['regime', ''],
+      '⚡ ask x ai': ['xchat', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
@@ -1574,6 +1655,12 @@ function createTelegramBotService(deps = {}) {
       const cmd = parts[0].slice(1).toLowerCase().split('@')[0];
       const rest = parts.slice(1).join(' ').trim();
       return dispatchAction(chatId, cmd, rest);
+    }
+
+    // If user is in interactive Naasa X AI Chat Mode, route every message straight to Ask X AI!
+    if (state.naasaXChatUsers.has(chatId)) {
+      if (/^(exit|quit|stop|back)$/i.test(raw)) return dispatchAction(chatId, 'exit', '');
+      return dispatchAction(chatId, 'xask', raw);
     }
 
     // Direct "broker 58" or "holding NABIL" shortcut
