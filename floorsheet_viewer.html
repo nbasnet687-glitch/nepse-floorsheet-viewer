@@ -5545,6 +5545,275 @@ body {
 }
 </style>
 
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     PRO UI/UX DESIGN SYSTEM (Linear / TradingView / Stripe Aesthetic)
+     Theme-aware (uses CSS variables), crisp typography, tabular numbers,
+     layered surfaces, hairline borders, and tactile micro-interactions.
+     ═══════════════════════════════════════════════════════════════════════════ -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<style id="pro-uiux-design-system">
+:root {
+  --pro-radius-sm: 8px;
+  --pro-radius-md: 12px;
+  --pro-radius-lg: 16px;
+  --pro-hairline: color-mix(in srgb, var(--tx, #e2e8f0) 11%, transparent);
+  --pro-hairline-strong: color-mix(in srgb, var(--tx, #e2e8f0) 20%, transparent);
+  --pro-surface: color-mix(in srgb, var(--card, #111827) 92%, var(--bg, #0b0f17));
+  --pro-surface-hover: color-mix(in srgb, var(--tx, #e2e8f0) 6%, var(--card, #111827));
+  --pro-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.10);
+  --pro-shadow-md: 0 8px 28px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --pro-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html, body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+  scroll-behavior: smooth;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--tx, #94a3b8) 22%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--tx, #94a3b8) 38%, transparent);
+}
+
+/* Frosted-Glass Sticky Navigation Header */
+header#mainHeader {
+  background: color-mix(in srgb, var(--bg, #0b0f17) 84%, transparent) !important;
+  backdrop-filter: blur(16px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
+  border-bottom: 1px solid var(--pro-hairline) !important;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.03), 0 6px 24px rgba(0,0,0,0.16) !important;
+  padding: 10px 20px !important;
+  gap: 10px !important;
+}
+
+header#mainHeader .brand-title {
+  font-weight: 800 !important;
+  font-size: 16px !important;
+  letter-spacing: -0.03em !important;
+}
+
+header#mainHeader .brand-badge {
+  font-size: 10px !important;
+  padding: 2px 8px !important;
+  letter-spacing: 0.06em !important;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+}
+
+/* Refined Search Input */
+header#mainHeader .search-wrap input#q {
+  background: color-mix(in srgb, var(--card, #111827) 80%, var(--bg, #0b0f17)) !important;
+  border: 1px solid var(--pro-hairline-strong) !important;
+  border-radius: 10px !important;
+  padding: 7px 32px 7px 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  transition: border-color 150ms var(--pro-ease), box-shadow 150ms var(--pro-ease), background 150ms var(--pro-ease) !important;
+}
+header#mainHeader .search-wrap input#q:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16) !important;
+  outline: none !important;
+}
+
+/* Clean Segmented Nav Buttons */
+header#mainHeader .hg button {
+  border-radius: var(--pro-radius-sm) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 6px 11px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: color-mix(in srgb, var(--tx, #e2e8f0) 82%, transparent) !important;
+  transition: background 140ms var(--pro-ease), color 140ms var(--pro-ease), border-color 140ms var(--pro-ease), transform 100ms var(--pro-ease) !important;
+}
+header#mainHeader .hg button:hover {
+  background: var(--pro-surface-hover) !important;
+  color: var(--tx, #f8fafc) !important;
+  border-color: var(--pro-hairline) !important;
+}
+header#mainHeader .hg button.on {
+  background: color-mix(in srgb, var(--ac, #38bdf8) 14%, var(--card, #111827)) !important;
+  color: var(--tx, #f8fafc) !important;
+  border-color: color-mix(in srgb, var(--ac, #38bdf8) 45%, transparent) !important;
+  font-weight: 700 !important;
+}
+header#mainHeader .hg button:active { transform: scale(0.97); }
+header#mainHeader .hg button.p,
+header#mainHeader button#upbtn {
+  background: linear-gradient(135deg, #0284c7, #2563eb) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255,255,255,0.14) !important;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.28) !important;
+  font-weight: 700 !important;
+}
+header#mainHeader button#upbtn:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38) !important;
+}
+
+/* Main Content Canvas Breathing Room */
+main#mainContentCanvas {
+  max-width: 1620px;
+  margin: 0 auto;
+  padding: 14px 20px 36px !important;
+}
+
+/* Market Session Benchmark Card */
+#mainMarketSessionCard {
+  background: var(--pro-surface) !important;
+  border: 1px solid var(--pro-hairline) !important;
+  border-radius: var(--pro-radius-lg) !important;
+  padding: 16px 18px !important;
+  box-shadow: var(--pro-shadow-sm) !important;
+}
+
+/* Pro KPI Metric Cards */
+.fin-metric-grid {
+  gap: 10px !important;
+  margin-top: 6px !important;
+}
+.fin-metric-card, .lm-stat-box {
+  background: color-mix(in srgb, var(--bg, #0b0f17) 55%, var(--card, #111827)) !important;
+  border: 1px solid var(--pro-hairline) !important;
+  border-radius: var(--pro-radius-md) !important;
+  padding: 12px 14px !important;
+  transition: transform 150ms var(--pro-ease), border-color 150ms var(--pro-ease), box-shadow 150ms var(--pro-ease) !important;
+}
+.fin-metric-card:hover, .lm-stat-box:hover {
+  transform: translateY(-1px);
+  border-color: var(--pro-hairline-strong) !important;
+  box-shadow: var(--pro-shadow-sm) !important;
+}
+.fin-metric-val, .lm-stat-val {
+  font-family: 'Inter', sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+}
+.fin-metric-lbl, .lm-stat-lbl {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  opacity: 0.72;
+  margin-top: 3px;
+}
+
+/* Pro Trader Desk Container */
+#proTraderDeskPanel {
+  background: color-mix(in srgb, var(--bg, #0b0f17) 72%, var(--card, #111827)) !important;
+  border: 1px solid var(--pro-hairline-strong) !important;
+  border-radius: var(--pro-radius-lg) !important;
+  padding: 18px 20px !important;
+  box-shadow: var(--pro-shadow-md) !important;
+}
+
+/* Sleek Compact Upload Drop Zone */
+#drop {
+  background: color-mix(in srgb, var(--card, #111827) 50%, transparent) !important;
+  border: 1px dashed var(--pro-hairline-strong) !important;
+  border-radius: var(--pro-radius-md) !important;
+  transition: border-color 150ms var(--pro-ease), background 150ms var(--pro-ease) !important;
+}
+#drop:hover {
+  border-color: #38bdf8 !important;
+  background: color-mix(in srgb, #38bdf8 6%, var(--card, #111827)) !important;
+}
+
+/* Unified Buttons, Inputs & Selects */
+button.cb, button.p, .agv-tab {
+  border-radius: var(--pro-radius-sm) !important;
+  font-family: 'Inter', sans-serif !important;
+  transition: all 140ms var(--pro-ease) !important;
+}
+button.cb {
+  border: 1px solid var(--pro-hairline-strong) !important;
+}
+button.cb:hover {
+  background: var(--pro-surface-hover) !important;
+  border-color: color-mix(in srgb, var(--tx, #e2e8f0) 32%, transparent) !important;
+}
+button.cb:active, button.p:active, .agv-tab:active {
+  transform: scale(0.98);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
+  border-radius: var(--pro-radius-sm) !important;
+  border: 1px solid var(--pro-hairline-strong) !important;
+  font-family: 'Inter', sans-serif !important;
+  transition: border-color 140ms var(--pro-ease), box-shadow 140ms var(--pro-ease) !important;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, select:focus, textarea:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14) !important;
+  outline: none !important;
+}
+
+/* Pro Financial Data Tables */
+table {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+}
+table thead th {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.055em !important;
+  color: color-mix(in srgb, var(--tx, #e2e8f0) 65%, transparent) !important;
+  background: color-mix(in srgb, var(--card, #111827) 96%, var(--bg, #0b0f17)) !important;
+  border-bottom: 1px solid var(--pro-hairline-strong) !important;
+  padding: 10px 12px !important;
+}
+table tbody td {
+  font-variant-numeric: tabular-nums !important;
+  font-size: 13px !important;
+  padding: 9px 12px !important;
+  border-bottom: 1px solid var(--pro-hairline) !important;
+  transition: background 110ms var(--pro-ease);
+}
+table tbody tr:hover td {
+  background: color-mix(in srgb, #38bdf8 6%, transparent) !important;
+}
+
+/* Monospace code & ticker accents */
+code, pre, kbd {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important;
+}
+
+/* Clean Pill Tabs for Newman AI Hub */
+.agv-tab {
+  padding: 7px 14px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  border: 1px solid var(--pro-hairline) !important;
+  background: var(--pro-surface) !important;
+  color: color-mix(in srgb, var(--tx, #e2e8f0) 80%, transparent) !important;
+}
+.agv-tab:hover {
+  background: var(--pro-surface-hover) !important;
+  color: var(--tx, #f8fafc) !important;
+  border-color: var(--pro-hairline-strong) !important;
+}
+.agv-tab.on {
+  background: linear-gradient(135deg, #0284c7, #2563eb) !important;
+  color: #ffffff !important;
+  border-color: rgba(56, 189, 248, 0.5) !important;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.28) !important;
+  font-weight: 700 !important;
+}
+</style>
+
 </head><body>
 
 <!-- 1. UPGRADED TOP BAR WITH SHADCN PRIMITIVES -->
