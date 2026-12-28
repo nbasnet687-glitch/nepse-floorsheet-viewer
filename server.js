@@ -4606,12 +4606,115 @@ app.post('/api/telegram/notify-canslim', async (req, res) => {
 });
 
 // ─── API: Naasa X 3.0 AI Model (Ask X AI Radar + NepSphere Market Map) ───────
+const NAASA_X_LAST_SYM = new Map();
+
+function getAllNepseScripCatalog(liveData = null) {
+  const map = new Map(); // SYM -> companyName
+  if (liveData && liveData.ok && Array.isArray(liveData.stocks)) {
+    for (const s of liveData.stocks) {
+      const sym = String(s.sym || '').toUpperCase().trim();
+      if (sym) map.set(sym, String(s.name || sym).trim());
+    }
+  }
+  try {
+    const dates = getSyncedDatesList();
+    if (dates.length) {
+      const loaded = floorsheetSync.loadDay(dates[dates.length - 1], false);
+      for (const s of (loaded?.dayData?.stocks || [])) {
+        const sym = String(s.sym || '').toUpperCase().trim();
+        if (sym && !map.has(sym)) map.set(sym, String(s.name || sym).trim());
+      }
+    }
+  } catch (e) {}
+  for (const sym of Object.keys(NEPSE_SECTOR_OVERRIDES || {})) {
+    if (!map.has(sym)) map.set(sym, sym);
+  }
+  return map;
+}
+
+function resolveNepseScripsFromQuery(rawQuery, catalog) {
+  const q = String(rawQuery || '').trim();
+  if (!q) return [];
+  const qLower = q.toLowerCase();
+  const stopWords = new Set([
+    'WHAT','WHEN','WHERE','WHICH','WHO','HOW','WHY','SHOULD','COULD','WOULD','CAN','WILL','ABOUT','TODAY','NOW','PLEASE','PLZ',
+    'BUY','SELL','HOLD','WAIT','ENTRY','EXIT','STOCK','STOCKS','SHARE','SHARES','SCRIP','NEPSE','NAASA','SUPERTREND','MACD','RSI',
+    'BOLLINGER','EMA','SMA','MARKET','PRICE','LTP','TARGET','STOP','LOSS','BROKER','SECTOR','HYDRO','BANK','BANKS','CHART','FLOW',
+    'AI','XAI','THE','AND','FOR','WITH','FROM','THIS','THAT','ITS','IT','GIVE','SHOW','TELL','BEST','TOP','GOOD','BAD','COMPARE',
+    'VERSUS','VS','OR','IN','ON','AT','TO','OF','IS','ARE','WAS','ME','MY','YOU','YOUR','CHECK','ANALYZE','ANALYSIS','PLAN','DATA',
+    'LIVE','HEATMAP','NEPSPHERE','BUBBLE','MOVERS','GAINERS','LOSERS','TURNOVER','VOLUME','FUNDAMENTAL','TECHNICAL','VSA','CANSLIM',
+    'HIGH','LOW','OPEN','CLOSE','DAY','WEEK','MONTH','YEAR','NEXT','LAST','ALL','ANY','NEW','OLD','BIG','SMALL','UP','DOWN','NET'
+  ]);
+  const found = [];
+  const addSym = (s) => { if (s && !found.includes(s)) found.push(s); };
+
+  // 1. Direct ticker token match (case-insensitive, skipping common English stop words unless exact ALL-CAPS 3+ chars like API)
+  const rawTokens = q.match(/\b[A-Za-z][A-Za-z0-9]{1,10}\b/g) || [];
+  for (const tok of rawTokens) {
+    const up = tok.toUpperCase();
+    if (!catalog.has(up)) continue;
+    if (stopWords.has(up)) continue;
+    // Short 2-letter tickers (like "UP") require uppercase; 3+ letter NEPSE tickers match any case
+    if (up.length <= 2 && tok !== up) continue;
+    addSym(up);
+  }
+
+  // 2. Company name / common alias match (e.g. "Nabil Bank", "Shivam Cement", "Upper Tamakoshi", "Citizen Investment", "Sahas Urja")
+  if (found.length < 2) {
+    const nameAliases = [
+      [/\bnabil\b/i, 'NABIL'],
+      [/\bshivam\b/i, 'SHIVM'],
+      [/\bhimalayan\s*distillery\b/i, 'HDL'],
+      [/\bhimalayan\s*re/i, 'HRL'],
+      [/\bnepal\s*re/i, 'NRIC'],
+      [/\bcitizen\s*investment\b/i, 'CIT'],
+      [/\bupper\s*tamakoshi\b/i, 'UPPER'],
+      [/\bglobal\s*ime\b/i, 'GBIME'],
+      [/\bnic\s*asia\b/i, 'NICA'],
+      [/\beverest\s*bank\b/i, 'EBL'],
+      [/\bstandard\s*chartered\b/i, 'SCB'],
+      [/\bsahas\s*urja\b/i, 'SAHAS'],
+      [/\bchirkhwa\b/i, 'CKHL'],
+      [/\bchilime\b/i, 'CHCL'],
+      [/\bapi\s*power\b/i, 'API'],
+      [/\bnepal\s*telecom\b/i, 'NTC'],
+      [/\bnifra\b|\binfrastructure\s*bank\b/i, 'NIFRA'],
+      [/\bhidcl\b/i, 'HIDCL'],
+      [/\bnaasa\b/i, ''] // do not mistake "Naasa" for a stock
+    ];
+    for (const [re, sym] of nameAliases) {
+      if (sym && re.test(qLower) && catalog.has(sym)) addSym(sym);
+    }
+  }
+
+  // 3. Full catalog companyName substring match (for any of the 359 NEPSE companies!)
+  if (!found.length) {
+    const words = qLower.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !stopWords.has(w.toUpperCase()));
+    if (words.length) {
+      let bestSym = null, bestScore = 0;
+      for (const [sym, name] of catalog.entries()) {
+        const nm = name.toLowerCase();
+        let hits = 0;
+        for (const w of words) { if (nm.includes(w)) hits++; }
+        if (hits > bestScore) { bestScore = hits; bestSym = sym; }
+      }
+      if (bestSym && bestScore >= 1) addSym(bestSym);
+    }
+  }
+
+  return found.slice(0, 3);
+}
+
 app.get('/api/naasa-x/analyze', async (req, res) => {
   try {
-    const sym = String(req.query.sym || req.query.symbol || 'NABIL').toUpperCase().trim();
-    const [cdlRes, liveRes, fundRes] = await Promise.all([
+    const rawInput = String(req.query.sym || req.query.symbol || 'NABIL').trim();
+    const liveRes = await nepseLive.getLiveNepseMarket(false).catch(() => null);
+    const catalog = getAllNepseScripCatalog(liveRes);
+    const resolved = resolveNepseScripsFromQuery(rawInput, catalog);
+    const sym = resolved[0] || rawInput.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'NABIL';
+
+    const [cdlRes, fundRes] = await Promise.all([
       fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(sym)}`).then(r => r.json()).catch(() => null),
-      nepseLive.getLiveNepseMarket(false).catch(() => null),
       fetch(`http://127.0.0.1:${PORT}/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`).then(r => r.json()).catch(() => null)
     ]);
     if (!cdlRes || !cdlRes.ok || !Array.isArray(cdlRes.candles) || cdlRes.candles.length < 22) {
@@ -4621,7 +4724,7 @@ app.get('/api/naasa-x/analyze', async (req, res) => {
     const f = fundRes?.fundamentals || {};
     const fsStats = fundRes?.floorsheetStats || {};
     const out = naasaX.runNaasaXAnalysis(sym, cdlRes.candles, {
-      companyName: lv?.name || fundRes?.companyName || sym,
+      companyName: lv?.name || fundRes?.companyName || catalog.get(sym) || sym,
       ltp: lv?.ltp || fsStats.ltp || f.marketPrice,
       pct: lv?.pct ?? f.pctChange ?? fsStats.pct,
       brokerFlowPct: fsStats.top3BrokerNetFlowPct || 0,
@@ -4748,15 +4851,15 @@ app.post('/api/naasa-x/chat', async (req, res) => {
     }
     if (!q) return res.status(400).json({ ok: false, error: 'question is required' });
 
-    // 1. Detect stock symbols & broker numbers mentioned in the user's message
-    const stopWords = new Set(['WHAT','WHEN','WHERE','WHICH','SHOULD','COULD','WOULD','ABOUT','TODAY','BUY','SELL','HOLD','STOCK','STOCKS','NEPSE','NAASA','SUPERTREND','MACD','RSI','MARKET','PRICE','TARGET','STOP','LOSS','BROKER','SECTOR','HYDRO','BANK','CHART','FLOW','AI','XAI','THE','AND','FOR','WITH','FROM','THIS','THAT','GIVE','SHOW','TELL','BEST','TOP']);
+    // 1. Detect stock symbols & company names accurately across all 359+ NEPSE scrips (with follow-up memory!)
     const liveData = await nepseLive.getLiveNepseMarket(false).catch(() => null);
-    const knownSet = new Set(Object.keys(NEPSE_SECTOR_OVERRIDES || {}));
-    if (liveData && liveData.ok && Array.isArray(liveData.stocks)) {
-      liveData.stocks.forEach(s => { if (s.sym) knownSet.add(s.sym.toUpperCase()); });
+    const catalog = getAllNepseScripCatalog(liveData);
+    let syms = resolveNepseScripsFromQuery(q, catalog).slice(0, 2);
+    if (syms.length) {
+      NAASA_X_LAST_SYM.set(sessKey, syms[0]);
+    } else if (/\b(it|its|this|that|stop\s*loss|target|entry|supertrend|macd|rsi|buy|sell)\b/i.test(q) && NAASA_X_LAST_SYM.has(sessKey)) {
+      syms = [NAASA_X_LAST_SYM.get(sessKey)];
     }
-    const tokens = (q.toUpperCase().match(/\b[A-Z][A-Z0-9]{1,9}\b/g) || []).filter(t => !stopWords.has(t) && knownSet.has(t));
-    const syms = Array.from(new Set(tokens)).slice(0, 2);
 
     // 2. Gather live Naasa X Radar + NepSphere context
     const naasaReports = [];
