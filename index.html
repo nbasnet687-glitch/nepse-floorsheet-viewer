@@ -42960,7 +42960,7 @@ window.openTelegramBotPanel = function() {
 
   function switchPtdTab(tab) {
     PTD_TAB = tab || 'overview';
-    ['overview', 'naasax', 'holding', 'sector', 'algo'].forEach(t => {
+    ['overview', 'naasax', 'heatmap', 'holding', 'sector', 'algo'].forEach(t => {
       const pane = document.getElementById('ptd-pane-' + t);
       const btn = document.getElementById('ptd-tabbtn-' + t);
       if (pane) pane.style.display = (t === PTD_TAB) ? 'block' : 'none';
@@ -42997,10 +42997,11 @@ window.openTelegramBotPanel = function() {
     h += '<button class="cb" onclick="toggleProTraderDesk()" style="padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700">✕</button>';
     h += '</div></div>';
 
-    // Organized 5-Tab Bar inside Pro Trader Desk
+    // Organized 6-Tab Bar inside Pro Trader Desk
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">';
     h += '<button id="ptd-tabbtn-overview" class="cb" onclick="switchPtdTab(\'overview\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">📊 Overview &amp; Sizer</button>';
     h += '<button id="ptd-tabbtn-naasax" class="cb" onclick="switchPtdTab(\'naasax\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">⚡ Naasa X AI</button>';
+    h += '<button id="ptd-tabbtn-heatmap" class="cb" onclick="switchPtdTab(\'heatmap\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🗺️ Naasa X Heatmap</button>';
     h += '<button id="ptd-tabbtn-holding" class="cb" onclick="switchPtdTab(\'holding\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🏦 Broker Holding</button>';
     h += '<button id="ptd-tabbtn-sector" class="cb" onclick="switchPtdTab(\'sector\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🧭 Sector Rotation</button>';
     h += '<button id="ptd-tabbtn-algo" class="cb" onclick="switchPtdTab(\'algo\')" style="padding:6px 12px;border-radius:9px;font-size:12px;font-weight:800">🤖 Algo AI &amp; Journal</button>';
@@ -43070,7 +43071,22 @@ window.openTelegramBotPanel = function() {
     h += '<div id="nxNepSphereOut" style="color:var(--mu)">Loading NepSphere bubbles…</div></div>';
     h += '</div></div>';
 
-    // TAB 3: Sector Rotation Heatmap
+    // TAB 3: Naasa X Interactive Sector Market Heatmap
+    h += '<div id="ptd-pane-heatmap" style="display:none">';
+    h += '<div style="padding:14px 16px;border-radius:12px;background:var(--card);border:1px solid var(--bd);font-size:12px">';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">';
+    h += '<div><b style="font-size:14px;color:#10b981">🗺️ Naasa X Market Heatmap</b> <span id="nxHmMeta" style="font-size:11px;color:var(--mu)">Live NEPSE Sector Treemap</span></div>';
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">';
+    h += '<select id="nxHmMetric" onchange="renderNaasaXHeatmap()" style="padding:4px 8px;font-size:11.5px;font-weight:700;background:var(--bg);color:var(--tx)"><option value="amt">Size by Turnover (Cr)</option><option value="qty">Size by Volume (Shares)</option></select>';
+    h += '<select id="nxHmSectorFilter" onchange="renderNaasaXHeatmap()" style="padding:4px 8px;font-size:11.5px;font-weight:700;background:var(--bg);color:var(--tx)"><option value="ALL">All Sectors</option></select>';
+    h += '<button class="cb" onclick="loadNaasaXHeatmap()" style="padding:4px 10px;font-size:11px;font-weight:700">🔄 Refresh</button>';
+    h += '</div></div>';
+    h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:10px;font-size:10px;font-weight:700;color:var(--mu)">';
+    h += '<span>-10%</span><span style="width:24px;height:10px;border-radius:3px;background:#7f1d1d"></span><span style="width:24px;height:10px;border-radius:3px;background:#dc2626"></span><span style="width:24px;height:10px;border-radius:3px;background:#ef4444"></span><span style="width:24px;height:10px;border-radius:3px;background:#334155"></span><span style="width:24px;height:10px;border-radius:3px;background:#10b981"></span><span style="width:24px;height:10px;border-radius:3px;background:#059669"></span><span style="width:24px;height:10px;border-radius:3px;background:#065f46"></span><span>+10%</span>';
+    h += '<span style="margin-left:auto">Click any tile → Naasa X AI Radar</span></div>';
+    h += '<div id="nxHeatmapGrid" style="color:var(--mu)">Loading Naasa X Market Heatmap…</div></div></div>';
+
+    // TAB 4: Sector Rotation Heatmap
     h += '<div id="ptd-pane-sector" style="display:none">';
     h += '<div id="wsSectorRotationBox" style="padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--bd);font-size:12px">';
     h += '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px"><b style="color:#38bdf8">🧭 Live NEPSE Sector Rotation &amp; Institutional Money Flow Heatmap</b><button class="cb" onclick="loadWsSectorRotation()" style="padding:3px 9px;font-size:11px;font-weight:700">🔄 Refresh Sectors</button></div>';
@@ -43121,10 +43137,85 @@ window.openTelegramBotPanel = function() {
     calcProDeskPosition();
     runNaasaXAnalyzer('NABIL');
     loadNepSphere();
+    loadNaasaXHeatmap();
     loadWsSectorRotation();
     loadWsBrokerHolding();
     renderWsJournal();
     loadWsAlgoStatus();
+  }
+
+  let NX_HEATMAP_CACHE = null;
+
+  function nxHeatColor(pct) {
+    const p = Number(pct || 0);
+    if (p >= 6) return { bg: '#065f46', bd: '#10b981' };
+    if (p >= 3) return { bg: '#047857', bd: '#34d399' };
+    if (p >= 1) return { bg: '#059669', bd: '#34d399' };
+    if (p > 0.05) return { bg: 'rgba(16,185,129,0.52)', bd: '#10b981' };
+    if (p <= -6) return { bg: '#7f1d1d', bd: '#f87171' };
+    if (p <= -3) return { bg: '#991b1b', bd: '#f87171' };
+    if (p <= -1) return { bg: '#dc2626', bd: '#fca5a5' };
+    if (p < -0.05) return { bg: 'rgba(239,68,68,0.52)', bd: '#ef4444' };
+    return { bg: '#334155', bd: '#64748b' };
+  }
+
+  async function loadNaasaXHeatmap() {
+    const grid = document.getElementById('nxHeatmapGrid');
+    if (!grid) return;
+    grid.innerHTML = '<span style="color:#38bdf8">Loading live Naasa X Sector Heatmap…</span>';
+    try {
+      const r = await fetch(wsApiBase() + '/api/naasa-x/heatmap');
+      const d = await r.json();
+      if (!d || !d.ok || !Array.isArray(d.sectors)) {
+        grid.innerHTML = '<span style="color:#ef4444">Heatmap data unavailable.</span>';
+        return;
+      }
+      NX_HEATMAP_CACHE = d;
+      const meta = document.getElementById('nxHmMeta');
+      if (meta) meta.textContent = d.sessionDate + ' • ' + d.sectorCount + ' Sectors • Rs ' + d.totalTurnoverCr + ' Cr (' + d.source + ')';
+      const sel = document.getElementById('nxHmSectorFilter');
+      if (sel) {
+        const cur = sel.value || 'ALL';
+        sel.innerHTML = '<option value="ALL">All Sectors (' + d.sectors.length + ')</option>' +
+          d.sectors.map(s => '<option value="' + esc(s.sector) + '">' + esc(s.sector) + ' (' + s.totalTurnoverCr + ' Cr)</option>').join('');
+        sel.value = cur;
+      }
+      renderNaasaXHeatmap();
+    } catch (e) {
+      grid.innerHTML = '<span style="color:#ef4444">Error: ' + esc(e.message) + '</span>';
+    }
+  }
+
+  function renderNaasaXHeatmap() {
+    const grid = document.getElementById('nxHeatmapGrid');
+    if (!grid || !NX_HEATMAP_CACHE) return;
+    const metric = (document.getElementById('nxHmMetric') || {}).value || 'amt';
+    const secFilter = (document.getElementById('nxHmSectorFilter') || {}).value || 'ALL';
+    const secs = secFilter === 'ALL'
+      ? NX_HEATMAP_CACHE.sectors.slice(0, 10)
+      : NX_HEATMAP_CACHE.sectors.filter(s => s.sector === secFilter);
+
+    grid.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:10px">' +
+      secs.map(sec => {
+        const items = [...(sec.stocks || [])].sort((a, b) => Number(b[metric] || 0) - Number(a[metric] || 0)).slice(0, secFilter === 'ALL' ? 10 : 18);
+        const maxVal = Math.max(1, ...items.map(x => Number(x[metric] || 0)));
+        const secCol = sec.avgPct > 0.05 ? '#10b981' : (sec.avgPct < -0.05 ? '#ef4444' : '#94a3b8');
+        return '<div style="padding:9px;border-radius:11px;background:var(--bg);border:1px solid var(--bd)">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid var(--bd)">' +
+          '<b style="font-size:12px">' + esc(sec.sector) + '</b>' +
+          '<span style="font-size:10.5px;font-weight:800;color:' + secCol + '">Rs ' + sec.totalTurnoverCr + 'Cr • ' + (sec.avgPct >= 0 ? '+' : '') + sec.avgPct + '% (🟢' + sec.adv + '/🔴' + sec.dec + ')</span></div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:4px">' +
+          items.map(st => {
+            const c = nxHeatColor(st.pct);
+            const ratio = Math.sqrt(Math.max(0.08, Number(st[metric] || 0) / maxVal));
+            const flexBasis = Math.round(54 + ratio * 68);
+            const minH = Math.round(44 + ratio * 24);
+            return '<button onclick="runNaasaXAnalyzer(\'' + esc(st.sym) + '\');switchPtdTab(\'naasax\')" title="' + esc(st.name) + ' | LTP Rs ' + st.ltp + ' | ' + (st.pct >= 0 ? '+' : '') + st.pct + '% | Turn ' + st.turnoverCr + 'Cr | Vol ' + Number(st.qty || 0).toLocaleString() + '" style="flex:' + Math.max(1, Math.round(ratio * 4)) + ' 1 ' + flexBasis + 'px;min-height:' + minH + 'px;border-radius:7px;background:' + c.bg + ';border:1px solid ' + c.bd + ';color:#ffffff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 3px;line-height:1.15;text-shadow:0 1px 2px rgba(0,0,0,0.45)">' +
+              '<b style="font-size:11px;letter-spacing:.2px">' + esc(st.sym) + '</b>' +
+              '<span style="font-size:10.5px;font-weight:800">' + (st.pct >= 0 ? '+' : '') + st.pct + '%</span>' +
+              '<span style="font-size:9px;opacity:.9">Rs ' + st.ltp + ' • ' + st.turnoverCr + 'Cr</span></button>';
+          }).join('') + '</div></div>';
+      }).join('') + '</div>';
   }
 
   async function runNaasaXAnalyzer(overrideSym) {
@@ -43497,6 +43588,8 @@ window.openTelegramBotPanel = function() {
   window.switchPtdTab = switchPtdTab;
   window.runNaasaXAnalyzer = runNaasaXAnalyzer;
   window.loadNepSphere = loadNepSphere;
+  window.loadNaasaXHeatmap = loadNaasaXHeatmap;
+  window.renderNaasaXHeatmap = renderNaasaXHeatmap;
   window.toggleWsHoldCustomDate = toggleWsHoldCustomDate;
   window.triggerCanSlimTelegramAlert = triggerCanSlimTelegramAlert;
   window.runWsAlgoTrain = runWsAlgoTrain;

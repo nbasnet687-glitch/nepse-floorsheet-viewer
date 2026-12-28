@@ -4660,6 +4660,82 @@ app.get('/api/naasa-x/nepsphere', async (req, res) => {
   }
 });
 
+// ─── API: Naasa X Sector Market Heatmap (All Sectors & Proportional Stock Tiles) ─
+app.get('/api/naasa-x/heatmap', async (req, res) => {
+  try {
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    let stocks = [], sessionDate = '', source = '';
+    try {
+      const lv = await nepseLive.getLiveNepseMarket(false);
+      if (lv && lv.ok && Array.isArray(lv.stocks) && lv.stocks.length > 30) {
+        stocks = lv.stocks;
+        sessionDate = lv.asOfDate || lv.tradeDate || '';
+        source = lv.source || 'Live NEPSE Feed';
+      }
+    } catch (e) {}
+    if (!stocks.length) {
+      const dates = getSyncedDatesList();
+      if (dates.length) {
+        sessionDate = dates[dates.length - 1];
+        const loaded = floorsheetSync.loadDay(sessionDate, false);
+        stocks = loaded?.dayData?.stocks || [];
+        source = 'Synced NEPSE Floorsheet';
+      }
+    }
+
+    const bySec = {};
+    let totalMarketAmt = 0;
+    for (const s of stocks) {
+      const sym = String(s.sym || '').toUpperCase().trim();
+      const ltp = Number(s.ltp || 0);
+      if (!sym || ltp <= 0) continue;
+      const sec = inferNepseSector(s);
+      if (sec === 'Mutual Fund / Bond') continue;
+      const amt = Number(s.amt ?? s.turnover ?? (ltp * Number(s.qty ?? s.volume ?? 0)));
+      const qty = Number(s.qty ?? s.volume ?? 0);
+      const pct = r2(s.pct || 0);
+      totalMarketAmt += amt;
+      if (!bySec[sec]) bySec[sec] = { sector: sec, totalAmt: 0, totalQty: 0, adv: 0, dec: 0, unch: 0, pctSum: 0, items: [] };
+      const rec = bySec[sec];
+      rec.totalAmt += amt;
+      rec.totalQty += qty;
+      rec.pctSum += pct;
+      if (pct > 0.05) rec.adv++;
+      else if (pct < -0.05) rec.dec++;
+      else rec.unch++;
+      rec.items.push({ sym, name: s.name || sym, ltp: r2(ltp), pct, qty, amt, turnoverCr: r2(amt / 1e7) });
+    }
+
+    const sectors = Object.values(bySec).map(rec => {
+      const sorted = rec.items.sort((a, b) => b.amt - a.amt).slice(0, 18);
+      return {
+        sector: rec.sector,
+        totalTurnoverCr: r2(rec.totalAmt / 1e7),
+        totalVolume: Math.round(rec.totalQty),
+        sharePct: totalMarketAmt > 0 ? r2((rec.totalAmt / totalMarketAmt) * 100) : 0,
+        avgPct: rec.items.length ? r2(rec.pctSum / rec.items.length) : 0,
+        adv: rec.adv,
+        dec: rec.dec,
+        unch: rec.unch,
+        stockCount: rec.items.length,
+        stocks: sorted
+      };
+    }).sort((a, b) => b.totalTurnoverCr - a.totalTurnoverCr);
+
+    res.json({
+      ok: true,
+      model: 'Naasa X Market Heatmap',
+      sessionDate,
+      source,
+      totalTurnoverCr: r2(totalMarketAmt / 1e7),
+      sectorCount: sectors.length,
+      sectors
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ─── API: Conversational Naasa X 3.0 AI Chat ("Ask X AI") ───────────────────
 app.post('/api/naasa-x/chat', async (req, res) => {
   try {
