@@ -1,0 +1,26 @@
+name: Cloud Server 24/7 Keep-Alive & Daily NEPSE Sync
+
+on:
+  schedule:
+    # Ping Render cloud server every 10 minutes so Free tier stays awake 24/7
+    - cron: '*/10 * * * *'
+    # Trigger NEPSE after-market floorsheet sync Sun-Thu at 3:18 PM NST (09:33 UTC)
+    - cron: '33 9 * * 0-4'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Cloud Health Endpoint
+        run: |
+          curl -fsS --max-time 30 https://nepse-floorsheet-viewer.onrender.com/health
+          echo ""
+
+      - name: Trigger Daily After-Market Floorsheet Sync (on 09:33 UTC schedule or manual run)
+        if: github.event.schedule == '33 9 * * 0-4' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -fsS --max-time 60 -X POST https://nepse-floorsheet-viewer.onrender.com/api/floorsheet/auto-update \
+            -H "Content-Type: application/json" \
+            -d '{"wait":false}' || true
+          echo ""
