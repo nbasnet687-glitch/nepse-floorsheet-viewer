@@ -34,6 +34,17 @@ const https      = require('https');
 const http       = require('http');
 const { spawn }  = require('child_process');
 
+// Lightweight .env loader (for local secrets; never overrides cloud env vars)
+try {
+  const envPath = path.join(__dirname, '.env');
+  if (fs.existsSync(envPath)) {
+    fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(line => {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '').trim();
+    });
+  }
+} catch (e) {}
+
 const app   = express();
 const PORT  = parseInt(process.env.PORT, 10) || 3000;
 const IS_CLOUD = !!(
@@ -413,29 +424,31 @@ async function queryOpenAICompatibleCloud(endpoint, apiKey, model, sourceName, s
 async function queryGoogleGeminiCloud(systemPrompt, messages, timeoutMs = 35000) {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
-  const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const contents = messages.map(m => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }]
-    }));
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 1400 }
-      }),
-      signal: ctrl.signal
-    });
-    if (!r.ok) return null;
-    const j = await r.json();
-    const txt = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-    if (txt) return { answer: txt, source: 'google-gemini', model };
-  } catch (e) {} finally { clearTimeout(tid); }
+  const candidates = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.5-flash'].filter((v, i, a) => v && a.indexOf(v) === i);
+  const contents = messages.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }]
+  }));
+  for (const model of candidates) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: { temperature: 0.4, maxOutputTokens: 1400 }
+        }),
+        signal: ctrl.signal
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const txt = (j?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+      if (txt) return { answer: txt, source: 'google-gemini', model };
+    } catch (e) {} finally { clearTimeout(tid); }
+  }
   return null;
 }
 
