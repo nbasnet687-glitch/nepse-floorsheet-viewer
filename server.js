@@ -26,6 +26,7 @@ const algoTrainer = require('./algo_self_trainer');
 const nepseLive   = require('./nepse_live_extractor');
 const naasaX         = require('./naasa_x_ai');
 const backtestWinner = require('./backtest_winner_agent');
+const chiefAnalyst   = require('./chief_analyst_engine');
 const zlib           = require('zlib');
 const cors       = require('cors');
 const multer     = require('multer');
@@ -5132,6 +5133,52 @@ app.get('/api/nepse/live/export', async (req, res) => {
     res.send(body);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: Wall Street Chief Equity Analyst (7-Gate Buy & Sell Protocol) ──────
+app.get('/api/chief-analyst', async (req, res) => {
+  try {
+    const rawInput = String(req.query.sym || req.query.symbol || 'NABIL').trim();
+    const capitalRs = Math.max(50000, Number(req.query.capital || 500000));
+    const liveRes = await nepseLive.getLiveNepseMarket(false).catch(() => null);
+    const catalog = getAllNepseScripCatalog(liveRes);
+    const resolved = resolveNepseScripsFromQuery(rawInput, catalog);
+    const sym = resolved[0] || rawInput.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'NABIL';
+
+    const [nxRes, fundRes, holdRes, srRes] = await Promise.all([
+      fetch(`http://127.0.0.1:${PORT}/api/naasa-x/analyze?sym=${encodeURIComponent(sym)}`).then(r => r.json()).catch(() => null),
+      fetch(`http://127.0.0.1:${PORT}/api/agent/fundamental?sym=${encodeURIComponent(sym)}&ai=0`).then(r => r.json()).catch(() => null),
+      fetch(`http://127.0.0.1:${PORT}/api/broker/holding?sym=${encodeURIComponent(sym)}&days=30d`).then(r => r.json()).catch(() => null),
+      computeDailySectorRotation().catch(() => null)
+    ]);
+
+    if (!nxRes || !nxRes.ok) {
+      return res.status(400).json({ ok: false, error: nxRes?.error || `Unable to analyze ${sym}` });
+    }
+    const lv = (liveRes && liveRes.ok && Array.isArray(liveRes.stocks)) ? liveRes.stocks.find(x => x.sym === sym) : null;
+    const secName = fundRes?.fundamentals?.sector || inferNepseSector({ sym, name: lv?.name || nxRes.companyName });
+    const sectorInfo = (srRes && srRes.ok && Array.isArray(srRes.sectors))
+      ? (srRes.sectors.find(s => s.sector.toLowerCase() === String(secName || '').toLowerCase()) || null)
+      : null;
+
+    const breadthPct = liveRes?.summary?.breadthPct ?? 50;
+    const report = chiefAnalyst.runChiefAnalystProtocol({
+      sym,
+      companyName: lv?.name || fundRes?.companyName || nxRes.companyName || sym,
+      ltp: lv?.ltp || nxRes.ltp,
+      pct: lv?.pct ?? nxRes.pct,
+      marketBreadthPct: breadthPct,
+      sectorInfo,
+      brokerHolding: holdRes && holdRes.ok ? holdRes : null,
+      fundamentals: fundRes?.fundamentals || {},
+      naasaX: nxRes,
+      capitalRs
+    });
+
+    res.json(report);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 

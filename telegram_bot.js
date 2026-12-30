@@ -28,6 +28,7 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'chief',       description: 'Wall St Chief Analyst 7-Gate Buy & Sell Protocol (/chief NABIL)' },
   { command: 'daily',       description: 'Daily Market Update: Which Stock to BUY & Why / SELL & Why' },
   { command: 'winner',      description: 'Backtest AI Agent: Find winning strategy & #1 stock to trade' },
   { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
@@ -1079,6 +1080,36 @@ function createTelegramBotService(deps = {}) {
           solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : '',
           `\n<i>Custom Date: <code>/broker ${esc(bNo)} ${esc(d.fromDate)} ${esc(d.toDate)}</code></i>`
         ].filter(Boolean).join('\n'), { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'chief' || action === 'analyst') {
+        const sym = String(param || 'NABIL').trim();
+        const d = await localJson(`/api/chief-analyst?sym=${encodeURIComponent(sym)}`, {}, 25000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || `Chief Analyst audit failed for ${sym}`)}`);
+          return;
+        }
+        const bp = d.buyExecutionPlan || {};
+        const sp = d.sellProfitPlaybook || {};
+        const gateLines = (d.gates || []).map(g => `${g.pass ? '✅' : '❌'} <b>G${g.id} ${esc(g.name)}:</b> ${esc(g.detail)}`).join('\n');
+        await sendMessage(chatId, [
+          `👔 <b>WALL ST CHIEF ANALYST — 7-GATE PROTOCOL (${esc(d.sym)})</b>`,
+          `🏢 ${esc(d.companyName)} | LTP: <b>Rs ${d.ltp}</b> (${d.pct >= 0 ? '+' : ''}${d.pct}%)`,
+          `⚖️ Order: <b>${esc(d.executiveOrder)}</b> (<b>${d.passedCount}/${d.totalGates} Gates Passed</b>)`,
+          ``,
+          `<b>📋 7 Institutional Gates:</b>`,
+          gateLines,
+          ``,
+          `<b>🟢 BUY &amp; POSITION SIZING (Rs ${(bp.capitalBasisRs || 500000).toLocaleString()} Capital, 1% Risk × ${bp.regimeMultiplier}x):</b>`,
+          `• Buy Zone: <b>${esc(bp.entryZone)}</b> | Hard Stop: <b>Rs ${bp.hardStopLoss}</b> | Break-Even: Rs ${bp.feeBreakEven}`,
+          `• Exact Size: <b>${Number(bp.recommendedShares || 0).toLocaleString()} shares</b> (Cost Rs ${Number(bp.positionValueRs || 0).toLocaleString()} • Max Risk Rs ${Number(bp.maxRiskRs || 0).toLocaleString()})`,
+          ``,
+          `<b>🔴 3-STAGE SELL &amp; PROFIT-LOCK PLAYBOOK:</b>`,
+          `1️⃣ ${esc(sp.stage1_ScaleOut50Pct)}`,
+          `2️⃣ ${esc(sp.stage2_TrailRunner50Pct)}`,
+          `3️⃣ ${esc(sp.stage3_EmergencySell)}`
+        ].join('\n'), stockInlineButtons(d.sym));
         return;
       }
 
