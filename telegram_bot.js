@@ -2058,9 +2058,29 @@ function createTelegramBotService(deps = {}) {
     return { ok: true, running: false };
   }
 
+  function getTargetChatIds(cfg) {
+    const rawList = [
+      ...(Array.isArray(cfg.chatIds) ? cfg.chatIds : []),
+      ...String(cfg.chatId || '').split(','),
+      ...String(process.env.TELEGRAM_CHAT_ID || '').split(','),
+      '1078950870'
+    ].map(x => String(x || '').trim()).filter(x => /^-?\d+$/.test(x));
+    return Array.from(new Set(rawList));
+  }
+
+  function registerChatId(chatId) {
+    const id = String(chatId || '').trim();
+    if (!/^-?\d+$/.test(id)) return;
+    const cur = loadConfig();
+    const set = new Set(getTargetChatIds(cur));
+    set.add(id);
+    saveConfig({ chatId: id, chatIds: Array.from(set) });
+  }
+
   async function pushMarketUpdate(reason = 'auto') {
     const cfg = loadConfig();
-    if (!cfg.token || !cfg.chatId) {
+    const targets = getTargetChatIds(cfg);
+    if (!cfg.token || !targets.length) {
       return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
     }
     const [mkt, sr, cs] = await Promise.all([
@@ -2085,12 +2105,19 @@ function createTelegramBotService(deps = {}) {
       csBlock = `\n\n🚨 <b>CAN SLIM Alerts Detected (${cs.count}):</b>\n` +
         cs.signals.slice(0, 4).map(x => `• ⚡ <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%) | Vol ${x.rvol}x | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`).join('\n');
     }
-    await sendMessage(cfg.chatId, `🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
+
+    const sendToAll = async (text, extra) => {
+      for (const cid of targets) {
+        await sendMessage(cid, text, extra).catch(() => {});
+      }
+    };
+
+    await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
     // Automatically follow up with the Top 10 Brokers Daily Buy & Sell Report!
     try {
       const top10Rep = await buildTop10BrokersPayload();
       if (top10Rep.ok) {
-        await sendMessage(cfg.chatId, `🔔 <b>Auto Post-Floorsheet Report (${esc(reason)})</b>\n\n${top10Rep.text}`, top10Rep.extra);
+        await sendToAll(`🔔 <b>Auto Post-Floorsheet Report (${esc(reason)})</b>\n\n${top10Rep.text}`, top10Rep.extra);
       }
     } catch (e) {}
     // Automatically follow up with MCP Quantitative Stock Scanner Picks (Top Buy & Sell Watch)!
@@ -2116,7 +2143,7 @@ function createTelegramBotService(deps = {}) {
           mcpKb.push(top3.map(x => ({ text: `🏛️ Fund ${x.sym}`, callback_data: `fundamental:${x.sym}` })));
           mcpKb.push(top3.map(x => ({ text: `🏦 Hold ${x.sym}`, callback_data: `holding:${x.sym}` })));
         }
-        await sendMessage(cfg.chatId, [
+        await sendToAll([
           `🎯 <b>AUTO MCP QUANTITATIVE PICKS (${esc(sc.sessionDate || '')})</b>`,
           ``,
           `<b>🟢 Top MCP Buy / Accumulation Picks:</b>`,
@@ -2131,7 +2158,7 @@ function createTelegramBotService(deps = {}) {
       const w = await localJson('/api/agent/winning-trade?force=1', {}, 45000);
       if (w && w.ok && w.topPick) {
         const p = w.topPick, bt = p.backtest || {}, tp = p.tradePlan || {};
-        await sendMessage(cfg.chatId, [
+        await sendToAll([
           `🏆 <b>AUTO BACKTEST WINNING TRADE PICK (${esc(w.sessionDate)})</b>`,
           `📅 Data From: <b>${esc(p.dataFetchedFrom || w.systemSyncedFrom)} → ${esc(p.date)}</b> (${p.totalBarsFetched || 0} bars)`,
           `🥇 <b>${esc(p.sym)}</b> — <b>${esc(p.strategyName)}</b> (${esc(p.liveSignal)})`,
@@ -2151,7 +2178,7 @@ function createTelegramBotService(deps = {}) {
       }
     } catch (e) {}
     state.lastPushAt = new Date().toISOString();
-    return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
+    return { ok: true, pushedAt: state.lastPushAt, chatIds: targets };
   }
 
   function getStatus() {
