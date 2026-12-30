@@ -18,9 +18,9 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '⚡ Ask X AI' }, { text: '🗺️ Heatmap' }, { text: '📊 Market' }],
-    [{ text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }, { text: '🕯️ VSA' }],
-    [{ text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }, { text: '📊 Chart NABIL' }]
+    [{ text: '🏆 Winning Trade' }, { text: '⚡ Ask X AI' }, { text: '🗺️ Heatmap' }],
+    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }],
+    [{ text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -28,6 +28,7 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'winner',      description: 'Backtest AI Agent: Find winning strategy & #1 stock to trade' },
   { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
   { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
@@ -995,6 +996,111 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'winner' || action === 'trade' || action === 'win') {
+        const force = String(param || '').toLowerCase().includes('force') || String(param || '').toLowerCase().includes('fresh');
+        tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }, '', 4000).catch(() => {});
+        await sendMessage(chatId, `🧬 <i>Backtest AI Agent is trading in 2024–2026 history across top liquid NEPSE stocks (64 strategy backtests with 0.85% NEPSE fees)…</i>`);
+        const d = await localJson(`/api/agent/winning-trade${force ? '?force=1' : ''}`, {}, 45000);
+        if (!d || !d.ok || !d.topPick) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'Could not find a backtested winning trade right now.')}`);
+          return;
+        }
+        const p = d.topPick;
+        const bt = p.backtest || {};
+        const oos = p.oosValidation || {};
+        const tp = p.tradePlan || {};
+
+        // Send 60D Candlestick Chart PNG of the #1 Backtested Winning Stock with Entry / T1 / Stop plotted!
+        try {
+          const cdlRes = await localJson(`/api/chart/candles?symbol=${encodeURIComponent(p.sym)}`, {}, 15000);
+          if (cdlRes && cdlRes.ok && Array.isArray(cdlRes.candles) && cdlRes.candles.length > 5) {
+            const all = cdlRes.candles.map(x => ({
+              date: String(x.time || x.date || ''),
+              o: Number(x.open ?? x.o ?? 0),
+              h: Number(x.high ?? x.h ?? 0),
+              l: Number(x.low ?? x.l ?? 0),
+              c: Number(x.close ?? x.c ?? 0),
+              v: Number(x.volume ?? x.v ?? 0)
+            })).filter(x => x.c > 0);
+            const sma20All = all.map((_, idx) => idx < 19 ? null : r2(all.slice(idx - 19, idx + 1).reduce((s, b) => s + b.c, 0) / 20));
+            const sl = all.slice(-60);
+            const sm = sma20All.slice(-60);
+            const pVals = [...sl.map(c => c.l), ...sl.map(c => c.h), tp.entryPrice, tp.target1, tp.stopLoss].filter(v => v > 0);
+            const pMin = Math.min(...pVals), pMax = Math.max(...pVals), span = Math.max(1, pMax - pMin);
+            const maxV = Math.max(1, ...sl.map(c => c.v));
+            const colors = sl.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+            const volColors = sl.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)'));
+            const tick = Math.max(0.35, span * 0.004);
+            const chartCfg = {
+              type: 'bar',
+              data: {
+                labels: sl.map(c => c.date.slice(5)),
+                datasets: [
+                  { type: 'bar', label: 'High-Low', data: sl.map(c => [c.l, c.h]), yAxisID: 'y', backgroundColor: colors, barThickness: 2, grouped: false, order: 2 },
+                  { type: 'bar', label: 'Candles', data: sl.map(c => { const lo = Math.min(c.o, c.c), hi = Math.max(c.o, c.c); return [lo, hi === lo ? lo + tick : hi]; }), yAxisID: 'y', backgroundColor: colors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 1 },
+                  { type: 'line', label: 'SMA 20', data: sm, yAxisID: 'y', borderColor: '#f59e0b', borderWidth: 2, pointRadius: 0, tension: 0.2, order: 0 },
+                  { type: 'bar', label: 'Volume', data: sl.map(c => c.v), yAxisID: 'yVol', backgroundColor: volColors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 5 },
+                  { type: 'line', label: `Entry ${tp.entryPrice}`, data: sl.map(() => tp.entryPrice), yAxisID: 'y', borderColor: '#22c55e', borderWidth: 1.6, borderDash: [6, 4], pointRadius: 0, order: 0 },
+                  { type: 'line', label: `T1 ${tp.target1}`, data: sl.map(() => tp.target1), yAxisID: 'y', borderColor: '#a855f7', borderWidth: 1.6, borderDash: [4, 4], pointRadius: 0, order: 0 },
+                  { type: 'line', label: `Stop ${tp.stopLoss}`, data: sl.map(() => tp.stopLoss), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.6, borderDash: [3, 3], pointRadius: 0, order: 0 }
+                ]
+              },
+              options: {
+                layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+                plugins: {
+                  title: { display: true, text: `🏆 #1 Backtest Winner: ${p.sym} | ${p.strategyName} | Win ${bt.winRatePct}% | Net ${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%`, color: '#f8fafc', font: { size: 13.5, weight: 'bold' } },
+                  legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+                },
+                scales: {
+                  x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+                  y: { position: 'right', min: r2(Math.max(0, pMin - span * 0.30)), max: r2(pMax + span * 0.08), ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                  yVol: { position: 'left', display: false, min: 0, max: Math.round(maxV * 4.5), grid: { display: false } }
+                }
+              }
+            };
+            const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+            await sendPhoto(chatId, png, `winner_${p.sym}.png`, `🏆 <b>#1 Backtest Winning Pick: ${esc(p.sym)}</b> (${esc(p.strategyName)})\nEntry <b>Rs ${tp.entryPrice}</b> • T1 <b>Rs ${tp.target1}</b> • Stop <b>Rs ${tp.stopLoss}</b>`);
+          }
+        } catch (imgErr) {}
+
+        const runners = (d.runnerUps || []).slice(0, 3).map((x, i) =>
+          `${i + 2}. <b>${esc(x.sym)}</b> (${esc(x.strategyName)}) — Win <b>${x.backtest.winRatePct}%</b> | Net <b>${x.backtest.netReturnPct >= 0 ? '+' : ''}${x.backtest.netReturnPct}%</b> | Entry Rs ${x.tradePlan.entryPrice} → T1 Rs ${x.tradePlan.target1} | ${esc(x.liveSignal)}`
+        ).join('\n');
+
+        await sendMessage(chatId, [
+          `🏆 <b>AI BACKTEST WINNING STRATEGY AGENT (${esc(d.sessionDate)})</b>`,
+          `<i>Tested ${d.totalBacktestsRun} historical backtests (${esc(p.backtestRange)}) with 0.85% NEPSE fees</i>`,
+          ``,
+          `🥇 <b>#1 TOP STOCK TO TRADE: ${esc(p.sym)}</b> (${esc(p.name)})`,
+          `⚡ Signal: <b>${esc(p.liveSignal)}</b> | Strategy: <b>${esc(p.strategyName)}</b>`,
+          `💰 Entry: <b>Rs ${tp.entryPrice}</b> | 🎯 T1: <b>Rs ${tp.target1}</b> (${tp.riskReward}R) | T2: <b>Rs ${tp.target2}</b>`,
+          `🛑 Hard Stop-Loss: <b>Rs ${tp.stopLoss}</b> | Fee Break-Even: Rs ${tp.feeBreakEven}`,
+          `⚖️ Quarter-Kelly Position Size: <b>${tp.positionSizePct}%</b> of capital | Broker Flow: ${p.brokerFlowPct >= 0 ? '+' : ''}${p.brokerFlowPct}%`,
+          ``,
+          `<b>📊 Verified Historical Backtest Proof (${esc(p.backtestRange)}):</b>`,
+          `• Full Backtest: <b>${bt.trades}</b> trades • Win Rate <b>${bt.winRatePct}%</b> • Net Return <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b>`,
+          `• Profit Factor: <b>${bt.profitFactor}</b> • Sharpe: <b>${bt.sharpe}</b> • Max Drawdown: <b>${bt.maxDrawdownPct}%</b>`,
+          `• Unseen 30% OOS Validation: Win <b>${oos.winRatePct}%</b> • Return <b>${oos.netReturnPct >= 0 ? '+' : ''}${oos.netReturnPct}%</b>`,
+          runners ? `\n<b>🥈 Runner-Up Backtest Winners:</b>\n${runners}` : '',
+          `\n<i>⚠️ Always respect the Hard Stop-Loss — backtests measure historical edge, not guaranteed profit.</i>`
+        ].filter(Boolean).join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: `📊 Chart ${p.sym}`, callback_data: `chart:${p.sym}` },
+                { text: `🏦 Hold ${p.sym}`, callback_data: `holding:${p.sym}` },
+                { text: `🏛️ Fund ${p.sym}`, callback_data: `fundamental:${p.sym}` }
+              ],
+              [
+                { text: '🔄 Re-Run Fresh Backtests', callback_data: 'winner:force' },
+                { text: '⚡ Ask X AI', callback_data: `xask:Analyze ${p.sym} with Naasa X AI` }
+              ]
+            ]
+          }
+        });
+        return;
+      }
+
       if (action === 'heatmap') {
         tgApi('sendChatAction', { chat_id: chatId, action: 'upload_photo' }, '', 4000).catch(() => {});
         const filterRaw = String(param || '').trim().toLowerCase();
@@ -1799,6 +1905,7 @@ function createTelegramBotService(deps = {}) {
       '🚨 can slim': ['canslim', ''],
       '🕯 vsa': ['vsa', ''],
       '🏛 regime': ['regime', ''],
+      '🏆 winning trade': ['winner', ''],
       '⚡ ask x ai': ['xchat', ''],
       '🗺 heatmap': ['heatmap', ''],
       '🔄 update data': ['update', ''],
@@ -1817,6 +1924,9 @@ function createTelegramBotService(deps = {}) {
     const mapped = btnMap[normRaw];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
 
+    if (/^[^\w/]*(winning\s*trade|best\s*stock|backtest\s*pick|find\s*trade|winner)$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'winner', '');
+    }
     if (/^[^\w/]*(top\s*10(\s*brokers?)?|top\s*brokers?)(\s+\d{4}-\d{2}-\d{2})?$/i.test(normRaw)) {
       const mDate = normRaw.match(/\d{4}-\d{2}-\d{2}/);
       return dispatchAction(chatId, 'top10', mDate ? mDate[0] : '');
@@ -2012,6 +2122,28 @@ function createTelegramBotService(deps = {}) {
           sellsTxt ? `\n<b>🔴 Overextended / Sell Watch:</b>\n${sellsTxt}` : '',
           `\n<i>Tap any top MCP pick below for Candlestick Chart, Fundamentals, or Broker Holding:</i>`
         ].filter(Boolean).join('\n'), mcpKb.length ? { reply_markup: { inline_keyboard: mcpKb } } : {});
+      }
+    } catch (e) {}
+    // Automatically follow up with the #1 Backtest-Proven Winning Strategy Stock Pick!
+    try {
+      const w = await localJson('/api/agent/winning-trade?force=1', {}, 45000);
+      if (w && w.ok && w.topPick) {
+        const p = w.topPick, bt = p.backtest || {}, tp = p.tradePlan || {};
+        await sendMessage(cfg.chatId, [
+          `🏆 <b>AUTO BACKTEST WINNING TRADE PICK (${esc(w.sessionDate)})</b>`,
+          `🥇 <b>${esc(p.sym)}</b> — <b>${esc(p.strategyName)}</b> (${esc(p.liveSignal)})`,
+          `📊 Backtest (${esc(p.backtestRange)}): Win <b>${bt.winRatePct}%</b> | Net <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b> | PF ${bt.profitFactor} | Sharpe ${bt.sharpe}`,
+          `💰 Entry: <b>Rs ${tp.entryPrice}</b> | 🎯 T1: <b>Rs ${tp.target1}</b> (${tp.riskReward}R) | 🛑 Stop: <b>Rs ${tp.stopLoss}</b> | Kelly Size: <b>${tp.positionSizePct}%</b>`,
+          `\n<i>Tap below for full chart &amp; runner-ups, or send <code>/winner</code> anytime!</i>`
+        ].join('\n'), {
+          reply_markup: {
+            inline_keyboard: [[
+              { text: `🏆 Full Backtest Report`, callback_data: 'winner:' },
+              { text: `📊 Chart ${p.sym}`, callback_data: `chart:${p.sym}` },
+              { text: `🏦 Hold ${p.sym}`, callback_data: `holding:${p.sym}` }
+            ]]
+          }
+        });
       }
     } catch (e) {}
     state.lastPushAt = new Date().toISOString();

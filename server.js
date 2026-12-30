@@ -24,8 +24,9 @@ const mcpServer      = require('./mcp_server');
 const { createTelegramBotService } = require('./telegram_bot');
 const algoTrainer = require('./algo_self_trainer');
 const nepseLive   = require('./nepse_live_extractor');
-const naasaX      = require('./naasa_x_ai');
-const zlib        = require('zlib');
+const naasaX         = require('./naasa_x_ai');
+const backtestWinner = require('./backtest_winner_agent');
+const zlib           = require('zlib');
 const cors       = require('cors');
 const multer     = require('multer');
 const path       = require('path');
@@ -5131,6 +5132,74 @@ app.get('/api/nepse/live/export', async (req, res) => {
     res.send(body);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: Backtest-Driven Winning Strategy AI Agent (Top Liquid NEPSE Stocks) ─
+let WINNING_TRADE_CACHE = { ts: 0, payload: null };
+
+async function runWinningTradeBacktestScan(force = false) {
+  const now = Date.now();
+  if (!force && WINNING_TRADE_CACHE.payload && (now - WINNING_TRADE_CACHE.ts) < 15 * 60 * 1000) {
+    return Object.assign({}, WINNING_TRADE_CACHE.payload, { cached: true });
+  }
+  const allDates = getSyncedDatesList();
+  if (!allDates.length) throw new Error('No synced floorsheet sessions available.');
+  const latestDate = allDates[allDates.length - 1];
+  const loaded = floorsheetSync.loadDay(latestDate, false);
+  const stocks = (loaded?.dayData?.stocks || []).filter(s => {
+    const sec = inferNepseSector(s);
+    return sec !== 'Mutual Fund / Bond' && Number(s.amt || 0) > 2000000 && Number(s.ltp || 0) > 50;
+  }).sort((a, b) => Number(b.amt || 0) - Number(a.amt || 0)).slice(0, 16);
+
+  const results = [];
+  const batchSize = 4;
+  for (let i = 0; i < stocks.length; i += batchSize) {
+    const batch = stocks.slice(i, i + batchSize);
+    const evaluated = await Promise.all(batch.map(async (s) => {
+      try {
+        const sym = String(s.sym || '').toUpperCase();
+        const r = await fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(sym)}`);
+        const cdl = await r.json();
+        if (!cdl || !cdl.ok || !Array.isArray(cdl.candles) || cdl.candles.length < 90) return null;
+        const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+        const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+        const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
+        const amt = Number(s.amt || 0);
+        const flowPct = amt > 0 ? Math.round((top3Net / amt) * 1000) / 10 : 0;
+        return backtestWinner.evaluateSymbolAllStrategies(sym, cdl.candles, {
+          name: s.name || sym,
+          ltp: s.ltp,
+          pct: s.pct,
+          turnoverCr: Math.round((amt / 1e7) * 100) / 100,
+          brokerFlowPct: flowPct
+        });
+      } catch (e) { return null; }
+    }));
+    evaluated.filter(Boolean).forEach(x => results.push(x));
+  }
+
+  results.sort((a, b) => b.edgeScore - a.edgeScore);
+  const payload = {
+    ok: results.length > 0,
+    sessionDate: latestDate,
+    generatedAt: new Date().toISOString(),
+    totalStocksTested: results.length,
+    totalBacktestsRun: results.length * backtestWinner.STRATEGIES.length,
+    topPick: results[0] || null,
+    runnerUps: results.slice(1, 5),
+    allRanked: results.slice(0, 8)
+  };
+  if (payload.ok) WINNING_TRADE_CACHE = { ts: Date.now(), payload };
+  return Object.assign({}, payload, { cached: false });
+}
+
+app.get('/api/agent/winning-trade', async (req, res) => {
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    res.json(await runWinningTradeBacktestScan(force));
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 
