@@ -28,6 +28,7 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'daily',       description: 'Daily Market Update: Which Stock to BUY & Why / SELL & Why' },
   { command: 'winner',      description: 'Backtest AI Agent: Find winning strategy & #1 stock to trade' },
   { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
   { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
@@ -394,6 +395,91 @@ function createTelegramBotService(deps = {}) {
     ].join('\n');
 
     return { ok: true, text, extra: kb, sessionDate: d.sessionDate };
+  }
+
+  async function buildDailyBuySellWhyPayload() {
+    const [mkt, winRes, scRes, vsaRes] = await Promise.all([
+      buildMarketSummaryPayload().catch(() => null),
+      localJson('/api/agent/winning-trade', {}, 45000).catch(() => null),
+      localJson('/api/agent/scanner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'all', limit: 6, ai: '0' })
+      }, 25000).catch(() => null),
+      localJson('/api/scanner/vsa?limit=5', {}, 15000).catch(() => null)
+    ]);
+
+    const dateStr = winRes?.sessionDate || scRes?.sessionDate || new Date().toISOString().slice(0, 10);
+    const buyItems = [];
+    const seenBuy = new Set();
+
+    if (winRes && winRes.ok && winRes.topPick) {
+      const p = winRes.topPick, bt = p.backtest || {}, tp = p.tradePlan || {};
+      seenBuy.add(p.sym);
+      buyItems.push(
+        `1. 🥇 <b>${esc(p.sym)}</b> — LTP Rs ${p.ltp} | Entry <b>Rs ${tp.entryPrice}</b> • T1 <b>Rs ${tp.target1}</b> • SL <b>Rs ${tp.stopLoss}</b>\n` +
+        `   <i>WHY BUY:</i> #1 Backtest Winner (${esc(p.strategyName)}): <b>${bt.winRatePct}% win rate</b>, <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}% net return</b> since ${esc(p.dataFetchedFrom || '2024')}, ${esc(p.liveSignal)}.`
+      );
+    }
+
+    const mcpBuys = (scRes?.scanData?.topBuy || []).filter(x => !seenBuy.has(x.sym)).slice(0, 3);
+    mcpBuys.forEach(x => {
+      seenBuy.add(x.sym);
+      const sl = r2(Number(x.ltp || 0) * 0.94);
+      const t1 = r2(Number(x.ltp || 0) * 1.10);
+      buyItems.push(
+        `${buyItems.length + 1}. 🟢 <b>${esc(x.sym)}</b> — LTP Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | SL Rs ${sl} • T1 Rs ${t1}\n` +
+        `   <i>WHY BUY:</i> ${esc(x.signal || 'Institutional Accumulation')} — Top-3 Broker Net Flow <b>${x.top3BrokerNetFlowPct >= 0 ? '+' : ''}${x.top3BrokerNetFlowPct}%</b>, Z-Score ${x.zScore}σ, Turnover Rs ${x.turnoverCr}Cr.`
+      );
+    });
+
+    const sellItems = [];
+    const seenSell = new Set();
+    (scRes?.scanData?.topSell || []).slice(0, 3).forEach(x => {
+      seenSell.add(x.sym);
+      sellItems.push(
+        `${sellItems.length + 1}. 🔴 <b>${esc(x.sym)}</b> — LTP Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%)\n` +
+        `   <i>WHY SELL / AVOID:</i> ${esc(x.signal || 'Overextended / Distribution')} — Z-Score <b>${x.zScore}σ</b>, Top-3 Broker Flow <b>${x.top3BrokerNetFlowPct}%</b> (institutional supply).`
+      );
+    });
+    (vsaRes?.bearish || []).filter(x => !seenSell.has(x.sym)).slice(0, 2).forEach(x => {
+      seenSell.add(x.sym);
+      sellItems.push(
+        `${sellItems.length + 1}. ⚠️ <b>${esc(x.sym)}</b> — LTP Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%)\n` +
+        `   <i>WHY SELL / AVOID:</i> ${esc(x.signal)} — ${esc(x.explanation)}`
+      );
+    });
+
+    const topBuySym = (winRes?.topPick?.sym) || (mcpBuys[0]?.sym) || 'NABIL';
+    const text = [
+      `📣 <b>DAILY NEPSE BUY &amp; SELL ACTION BRIEF (${esc(dateStr)})</b>`,
+      ``,
+      `<b>🟢 WHICH STOCKS TO BUY &amp; WHY:</b>`,
+      buyItems.length ? buyItems.join('\n\n') : '<i>No high-conviction buy setups today — protect capital.</i>',
+      ``,
+      `<b>🔴 WHICH STOCKS TO SELL / AVOID &amp; WHY:</b>`,
+      sellItems.length ? sellItems.join('\n\n') : '<i>No major distribution traps flagged today.</i>',
+      winRes?.aiAgentThesis ? `\n🤖 <b>AI Agent Verdict (${esc(winRes.aiAgentModel || 'AI')}):</b>\n${esc(winRes.aiAgentThesis)}` : '',
+      `\n<i>⚠️ Always use Hard Stop-Loss &amp; Quarter-Kelly sizing. Auto-delivered daily after NEPSE close.</i>`
+    ].filter(Boolean).join('\n');
+
+    const extra = {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: `📊 Chart ${topBuySym}`, callback_data: `chart:${topBuySym}` },
+            { text: `🏦 Hold ${topBuySym}`, callback_data: `holding:${topBuySym}` },
+            { text: `🏛️ Fund ${topBuySym}`, callback_data: `fundamental:${topBuySym}` }
+          ],
+          [
+            { text: '🏆 Full Backtest', callback_data: 'winner:' },
+            { text: '🏦 Top 10 Brokers', callback_data: 'top10:' },
+            { text: '🗺️ Heatmap', callback_data: 'heatmap:' }
+          ]
+        ]
+      }
+    };
+    return { ok: true, date: dateStr, text, extra };
   }
 
   async function dispatchAction(chatId, action, param = '') {
@@ -993,6 +1079,13 @@ function createTelegramBotService(deps = {}) {
           solds ? `\n<b>🔴 Top Distributed / Sold Stocks:</b>\n${solds}` : '',
           `\n<i>Custom Date: <code>/broker ${esc(bNo)} ${esc(d.fromDate)} ${esc(d.toDate)}</code></i>`
         ].filter(Boolean).join('\n'), { reply_markup: { inline_keyboard: kb } });
+        return;
+      }
+
+      if (action === 'daily' || action === 'brief') {
+        await sendMessage(chatId, `📣 <i>Preparing today's Buy &amp; Why / Sell &amp; Why NEPSE Brief…</i>`);
+        const rep = await buildDailyBuySellWhyPayload();
+        await sendMessage(chatId, rep.text, rep.extra);
         return;
       }
 
@@ -2113,6 +2206,13 @@ function createTelegramBotService(deps = {}) {
     };
 
     await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
+    // Automatically send the Daily "Which Stock to BUY & Why / Which Stock to SELL & Why" Brief!
+    try {
+      const brief = await buildDailyBuySellWhyPayload();
+      if (brief.ok) {
+        await sendToAll(brief.text, brief.extra);
+      }
+    } catch (e) {}
     // Automatically follow up with the Top 10 Brokers Daily Buy & Sell Report!
     try {
       const top10Rep = await buildTop10BrokersPayload();

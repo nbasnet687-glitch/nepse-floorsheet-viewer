@@ -5297,6 +5297,24 @@ app.post('/api/telegram/stop', (req, res) => {
   res.json({ ok: true, message: 'Telegram Bot stopped.', status: telegramBot.getStatus() });
 });
 
+let LAST_DAILY_BRIEF_DATE = '';
+
+app.post('/api/telegram/daily-brief', async (req, res) => {
+  try {
+    const force = !!(req.body && req.body.force);
+    const todayNst = new Date(Date.now() + 5.75 * 3600 * 1000).toISOString().slice(0, 10);
+    if (!force && LAST_DAILY_BRIEF_DATE === todayNst) {
+      return res.json({ ok: true, skipped: true, reason: `Daily brief already sent for ${todayNst}` });
+    }
+    const r = await telegramBot.pushMarketUpdate(`Scheduled Daily Brief (${todayNst})`);
+    if (!r.ok) return res.status(400).json(r);
+    LAST_DAILY_BRIEF_DATE = todayNst;
+    res.json({ ok: true, date: todayNst, ...r });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/telegram/push-summary', async (req, res) => {
   try {
     const r = await telegramBot.pushMarketUpdate('Manual Website Push');
