@@ -11,6 +11,7 @@
  */
 
 const canCanDetector = require('./cancan_detector');
+const bookStrategies = require('./book_strategies');
 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
@@ -603,7 +604,11 @@ function analyzeAllPdfStrategiesOnSymbol(sym, rawCandles, meta = {}, benchmarkPc
     () => detectVsaEffortResult(bars, meta),
     () => detectChartPatternVcp(bars),
     () => detectRelativeStrength(bars, benchmarkPct20d),
-    () => detectDay1Candlesticks(bars)
+    () => detectDay1Candlesticks(bars),
+    () => bookStrategies.detectWeinsteinStage(bars),
+    () => bookStrategies.detectONeilBase(bars),
+    () => bookStrategies.detectWyckoffRange(bars),
+    () => bookStrategies.detectWyckoffNineTests(bars, benchmarkPct20d)
   ];
   for (const fn of runners) {
     try {
@@ -646,6 +651,7 @@ function analyzeAllPdfStrategiesOnSymbol(sym, rawCandles, meta = {}, benchmarkPc
       target: topStrat.target,
       riskReward: topStrat.riskReward
     },
+    riskPlan: bookStrategies.positionRisk(topStrat.entryPrice || r2(meta.ltp || last.c), topStrat.stopLoss),
     strategies
   };
 }
@@ -659,7 +665,11 @@ const STRATEGY_CATALOG = [
   { id: 'vsa_er',  title: 'VSA Effort vs Result + Commitment Matrix',        pdf: 'Module 3 VSA (p.3-39)' },
   { id: 'pattern', title: 'Chart Patterns (VCP & Breakout-Retest)',          pdf: 'Day 2 (p.199-235)' },
   { id: 'rs',      title: 'Relative Strength (RS vs NEPSE Benchmark)',       pdf: 'Day 2 (p.187-198)' },
-  { id: 'candle',  title: 'Candlestick Reversals + Momentum/Base/ERC/NRC',   pdf: 'Day 1 (p.101-153)' }
+  { id: 'candle',  title: 'Candlestick Reversals + Momentum/Base/ERC/NRC',   pdf: 'Day 1 (p.101-153)' },
+  { id: 'stage',   title: 'Weinstein Stage Analysis (30-week MA Stage 2 / Stage 4)', pdf: 'Weinstein Stage Analysis' },
+  { id: 'oneil',   title: "O'Neil Cup-with-Handle & Flat Base Breakouts",    pdf: 'How to Make Money in Stocks' },
+  { id: 'wspring', title: 'Wyckoff Spring / SOS-LPS / Upthrust',             pdf: 'Wyckoff Stock Market Technique' },
+  { id: 'wtests',  title: 'Wyckoff / Pruden 9 Buying Tests + 3:1 + 1% Risk', pdf: 'Pruden Three Skills of Top Trading' }
 ];
 
 module.exports = {

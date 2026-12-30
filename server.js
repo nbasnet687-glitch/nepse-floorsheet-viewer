@@ -4810,6 +4810,23 @@ async function runNaasaAllStrategiesScan(strategyFilter = 'all', limit = 12, tar
 
   const bullish = [];
   const bearish = [];
+  // Wyckoff market barometer: share of leading stocks in a bullish technical position
+  let wbTot = 0, wbA20 = 0, wbA50 = 0;
+  for (const bsym of Object.keys(candleMap)) {
+    const cl = candleMap[bsym].map(x => Number(x.close ?? x.c ?? 0)).filter(v => v > 0);
+    if (cl.length < 55) continue;
+    wbTot++;
+    const lastC = cl[cl.length - 1];
+    if (lastC > cl.slice(-20).reduce((a, b) => a + b, 0) / 20) wbA20++;
+    if (lastC > cl.slice(-50).reduce((a, b) => a + b, 0) / 50) wbA50++;
+  }
+  const wbP20 = wbTot ? r2((wbA20 / wbTot) * 100) : 0;
+  const wyckoffBarometer = wbTot ? {
+    sample: wbTot,
+    pctAboveSMA20: wbP20,
+    pctAboveSMA50: r2((wbA50 / wbTot) * 100),
+    reading: wbP20 >= 60 ? 'BULLISH - trade the long side' : (wbP20 <= 35 ? 'BEARISH - stay in cash / short side only' : 'NEUTRAL - reduce size, be selective')
+  } : null;
   const strategyCounts = {};
   for (const cat of naasaPdfStrategies.STRATEGY_CATALOG) strategyCounts[cat.id] = 0;
 
@@ -4848,6 +4865,7 @@ async function runNaasaAllStrategiesScan(strategyFilter = 'all', limit = 12, tar
     sessionDate: latestDate,
     benchmarkPct20d,
     scannedCount: Object.keys(candleMap).length,
+    wyckoffBarometer,
     catalog: naasaPdfStrategies.STRATEGY_CATALOG,
     strategyCounts,
     bullishCount: bullish.length,

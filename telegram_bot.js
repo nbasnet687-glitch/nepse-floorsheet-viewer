@@ -31,6 +31,9 @@ const BOT_COMMANDS = [
   { command: 'daily',       description: 'Today\'s Market Brief: Which Stock to BUY & SELL' },
   { command: 'strategies',  description: 'All 9 Naasa PDF Strategies (/strategies or /strategies NABIL)' },
   { command: 'cancan',      description: 'CAN CAN Supply/Demand + Chart (/cancan or /cancan NABIL)' },
+  { command: 'wyckoff',     description: 'Wyckoff Spring/SOS/Upthrust + 9 Buying Tests (/wyckoff NABIL)' },
+  { command: 'stage',       description: 'Weinstein Stage Analysis 30W MA (/stage NABIL)' },
+  { command: 'oneil',       description: "O'Neil Cup-with-Handle / Base Breakouts (/oneil NABIL)" },
   { command: 'winner',      description: 'Backtest AI: #1 Winning Strategy & Stock to Trade' },
   { command: 'chief',       description: 'Buy or Sell Verdict on any stock (/chief NABIL)' },
   { command: 'heatmap',     description: 'Visual Market Heatmap PNG (/heatmap or /heatmap hydro)' },
@@ -1435,15 +1438,16 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
-      if (action === 'strategies' || action === 'flz' || action === 'ftr' || action === 'caps' || action === 'ob' || action === 'vcp' || action === 'rs') {
-        const knownStrats = new Set(['all', 'cancan', 'flz', 'ftr', 'caps', 'ob', 'vsa_er', 'pattern', 'rs', 'candle']);
+      if (action === 'strategies' || action === 'flz' || action === 'ftr' || action === 'caps' || action === 'ob' || action === 'vcp' || action === 'rs' || action === 'wyckoff' || action === 'stage' || action === 'oneil') {
+        const knownStrats = new Set(['all', 'cancan', 'flz', 'ftr', 'caps', 'ob', 'vsa_er', 'pattern', 'rs', 'candle', 'stage', 'oneil', 'wspring', 'wtests']);
+        const STRAT_ALIAS = { vcp: 'pattern', wyckoff: 'wspring', spring: 'wspring', weinstein: 'stage', canslim: 'oneil', '9tests': 'wtests', tests: 'wtests' };
         const rawP = String(param || '').trim();
-        let stratFilter = knownStrats.has(action) ? action : (action === 'vcp' ? 'pattern' : 'all');
+        let stratFilter = knownStrats.has(action) ? action : (STRAT_ALIAS[action] || 'all');
         let symQuery = '';
         if (rawP) {
           const pLow = rawP.toLowerCase();
           if (knownStrats.has(pLow)) stratFilter = pLow;
-          else if (pLow === 'vcp') stratFilter = 'pattern';
+          else if (STRAT_ALIAS[pLow]) stratFilter = STRAT_ALIAS[pLow];
           else symQuery = rawP;
         }
         const qs = symQuery
@@ -1516,6 +1520,7 @@ function createTelegramBotService(deps = {}) {
           const tp = x.tradePlan || {};
           return `${i + 1}. ${icon} <b>${esc(x.sym)}</b> (<b>${x.masterScore}/100</b> • ${x.confluenceCount}x Confluence) — Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n` +
             `   • Strategies: <i>${esc(tags)}</i>\n` +
+            (x.riskPlan && x.riskPlan.shares ? `   • Size (1% risk, Rs 5L): <b>${x.riskPlan.shares} sh</b> (max loss Rs ${x.riskPlan.maxLossRs})\n` : '') +
             `   • Plan: Entry <b>Rs ${tp.entryPrice || x.ltp}</b>${tp.stopLoss ? ` • SL <b>Rs ${tp.stopLoss}</b>` : ''}${tp.target ? ` • Target <b>Rs ${tp.target}</b>` : ''}${tp.riskReward ? ` (R:R ${tp.riskReward}x)` : ''}`;
         }).join('\n\n');
 
@@ -1526,9 +1531,10 @@ function createTelegramBotService(deps = {}) {
 
         const top3 = [...bull, ...bear].slice(0, 3).map(x => x.sym);
         await sendMessage(chatId, [
-          `📚 <b>ALL 9 NAASA PDF STRATEGIES (${esc(d.sessionDate)})</b>`,
+          `📚 <b>ALL 13 STRATEGIES (NAASA + WYCKOFF + O'NEIL + WEINSTEIN) (${esc(d.sessionDate)})</b>`,
           `Filter: <b>${esc(symQuery ? symQuery.toUpperCase() : stratFilter.toUpperCase())}</b> • Scanned <b>${d.scannedCount}</b> stocks • 20D Benchmark: ${d.benchmarkPct20d >= 0 ? '+' : ''}${d.benchmarkPct20d}%`,
           countsSummary ? `📊 Active Triggers: <code>${esc(countsSummary)}</code>` : '',
+          d.wyckoffBarometer ? `🧪 Wyckoff Market Barometer: <b>${d.wyckoffBarometer.pctAboveSMA20}%</b> above SMA20 • ${d.wyckoffBarometer.pctAboveSMA50}% above SMA50 → <b>${esc(d.wyckoffBarometer.reading)}</b>` : '',
           bull.length ? `\n<b>🟢 TOP BUY CONFLUENCE SETUPS (${d.bullishCount}):</b>\n${fmtList(bull, '🟢')}` : '',
           bear.length ? `\n<b>🔴 TOP SELL / AVOID WARNINGS (${d.bearishCount}):</b>\n${fmtList(bear, '🔴')}` : '',
           `\n<i>Filter by strategy: <code>/flz</code> • <code>/ftr</code> • <code>/caps</code> • <code>/ob</code> • <code>/vcp</code> • <code>/rs</code> • <code>/cancan</code> • or <code>/strategies NABIL</code></i>`
@@ -1537,7 +1543,8 @@ function createTelegramBotService(deps = {}) {
             inline_keyboard: [
               top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
               [{ text: '💃 CAN CAN', callback_data: 'cancan:' }, { text: '🚩 FLZ', callback_data: 'strategies:flz' }, { text: '🔁 FTR', callback_data: 'strategies:ftr' }],
-              [{ text: '🧱 Order Block', callback_data: 'strategies:ob' }, { text: '📐 VCP', callback_data: 'strategies:pattern' }, { text: '📈 RS Leader', callback_data: 'strategies:rs' }]
+              [{ text: '🧱 Order Block', callback_data: 'strategies:ob' }, { text: '📐 VCP', callback_data: 'strategies:pattern' }, { text: '📈 RS Leader', callback_data: 'strategies:rs' }],
+              [{ text: '📐 Weinstein Stage', callback_data: 'strategies:stage' }, { text: "🏆 O'Neil Base", callback_data: 'strategies:oneil' }, { text: '🧪 Wyckoff', callback_data: 'strategies:wspring' }, { text: '✅ 9 Tests', callback_data: 'strategies:wtests' }]
             ]
           }
         });
@@ -2296,8 +2303,8 @@ function createTelegramBotService(deps = {}) {
     if (/^[^\w/]*(all\s*strategies|strategies|naasa\s*strategies|pdf\s*strategies)(\s+[A-Za-z0-9_]+)?$/i.test(normRaw)) {
       return dispatchAction(chatId, 'strategies', normRaw.replace(/^[^\w/]*(all\s*strategies|strategies|naasa\s*strategies|pdf\s*strategies)/i, '').trim());
     }
-    if (/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp)(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
-      const m = normRaw.match(/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp)(?:\s+([A-Za-z0-9]+))?$/i);
+    if (/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp|wyckoff|stage|weinstein|oneil)(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
+      const m = normRaw.match(/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp|wyckoff|stage|weinstein|oneil)(?:\s+([A-Za-z0-9]+))?$/i);
       const act = m[1].toLowerCase().replace(/\s+/g, '') === 'orderblock' ? 'ob' : m[1].toLowerCase();
       return dispatchAction(chatId, act, m[2] || '');
     }
