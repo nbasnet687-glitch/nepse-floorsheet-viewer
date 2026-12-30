@@ -1516,13 +1516,18 @@ function createTelegramBotService(deps = {}) {
           }
         } catch (imgErr) {}
 
-        const lines = d.signals.slice(0, 8).map((x, i) =>
-          `${i + 1}. ⚡ <b>${esc(x.sym)}</b> (${x.score}/100) — Rs ${x.ltp} (+${x.pct}%) | Vol <b>${x.rvol}x</b> | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n   ${esc(x.setup)} | Entry Rs ${x.entryPrice} • T1 Rs ${x.target1} • SL Rs ${x.stopLoss}`
-        ).join('\n');
+        const lines = d.signals.slice(0, 6).map((x, i) => {
+          const cl = x.canslimChecklist || {};
+          return `${i + 1}. ⚡ <b>${esc(x.sym)}</b> (<b>${x.score}/100</b>) — Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Vol <b>${x.rvol}x</b> | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}% | AccRatio ${x.brokerAccRatio || '-'}x\n` +
+            `   • C/A: ${esc(cl.C_Earnings || '-')} | ${esc(cl.A_AnnualGrowth || '-')}\n` +
+            `   • N/L: ${esc(cl.N_NewHigh || '-')} | ${esc(cl.L_LeaderSector || '-')}\n` +
+            `   • Plan: Entry <b>Rs ${x.entryPrice}</b> → T1 <b>Rs ${x.target1}</b> • T2 Rs ${x.target2} • SL <b>Rs ${x.stopLoss}</b>`;
+        }).join('\n\n');
         const top3 = d.signals.slice(0, 3).map(x => x.sym);
         await sendMessage(chatId, [
-          `🚨 <b>CAN SLIM Institutional Setups (${esc(d.sessionDate)})</b>`,
-          `Found <b>${d.count}</b> Pocket Pivot / High-Volume Breakout signal(s):`,
+          `🚨 <b>FULL-DATA 7-LETTER CAN SLIM (${esc(d.sessionDate)})</b>`,
+          `📊 <i>${esc(d.dataSourcesUsed || 'All Synced Floorsheets + Live NEPSE + Sector + Fundamentals')}</i>`,
+          `🏛️ Market (M): <b>${esc(d.marketRegime || '')}</b> (${d.marketBreadthPct ?? 50}% Adv) • Found <b>${d.count}</b> setups`,
           ``,
           lines
         ].join('\n'), {

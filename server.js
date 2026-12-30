@@ -4423,28 +4423,57 @@ app.get('/api/broker/holding', (req, res) => {
   }
 });
 
-// ─── API: CAN SLIM Institutional Pocket Pivot & Breakout Detector + Telegram Alert ─
+// ─── API: Full-Data 7-Letter CAN SLIM Engine (Floorsheet + Broker Holding + Sector Rotation + Live NEPSE + Fundamentals) ─
 const CANSLIM_NOTIFIED_TODAY = new Set();
 
-function scanCanSlimSignals(limit = 12) {
+async function scanCanSlimSignals(limit = 12) {
   const allDates = getSyncedDatesList();
   if (allDates.length < 3) return { ok: false, error: 'Need at least 3 synced floorsheet sessions for CAN SLIM detection.' };
-  const windowDates = allDates.slice(-22);
-  const latestDate = windowDates[windowDates.length - 1];
+  const latestDate = allDates[allDates.length - 1];
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-  // Build per-symbol multi-day history from synced floorsheets
+  // 1. Pull Live NEPSE Market (M = Market Direction) & Daily Sector Rotation (L = Sector Leadership) in parallel
+  const [liveData, srData] = await Promise.all([
+    nepseLive.getLiveNepseMarket(false).catch(() => null),
+    computeDailySectorRotation().catch(() => null)
+  ]);
+  const marketBreadthPct = liveData?.summary?.breadthPct ?? 50;
+  const marketRegime = marketBreadthPct >= 56 ? 'RISK-ON' : (marketBreadthPct <= 36 ? 'RISK-OFF' : 'ROTATIONAL');
+  const sectorMap = {};
+  if (srData && srData.ok && Array.isArray(srData.sectors)) {
+    srData.sectors.forEach(s => { sectorMap[s.sector.toLowerCase()] = s; });
+  }
+  const liveMap = {};
+  if (liveData && liveData.ok && Array.isArray(liveData.stocks)) {
+    liveData.stocks.forEach(s => { liveMap[s.sym] = s; });
+  }
+
+  // 2. Scan ALL synced floorsheet sessions in the system (for full history + multi-day broker accumulation!)
   const hist = {};
-  for (const d of windowDates) {
+  const multiBroker = {}; // sym -> { brokerNo -> { buyQty, sellQty } }
+  for (const d of allDates) {
     const loaded = floorsheetSync.loadDay(d, false);
     for (const s of (loaded?.dayData?.stocks || [])) {
       const sym = String(s.sym || '').toUpperCase();
       if (!sym) continue;
       if (!hist[sym]) hist[sym] = [];
+      if (!multiBroker[sym]) multiBroker[sym] = {};
       const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
       const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
       const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
       const amt = Number(s.amt || 0);
+
+      for (const [k, v] of Object.entries(s.B || {})) {
+        const p = parseBrokerKey(k);
+        if (!multiBroker[sym][p.no]) multiBroker[sym][p.no] = { b: 0, s: 0 };
+        multiBroker[sym][p.no].b += Array.isArray(v) ? Number(v[0] || 0) : 0;
+      }
+      for (const [k, v] of Object.entries(s.S || {})) {
+        const p = parseBrokerKey(k);
+        if (!multiBroker[sym][p.no]) multiBroker[sym][p.no] = { b: 0, s: 0 };
+        multiBroker[sym][p.no].s += Array.isArray(v) ? Number(v[0] || 0) : 0;
+      }
+
       hist[sym].push({
         date: d,
         name: s.name || sym,
@@ -4460,10 +4489,10 @@ function scanCanSlimSignals(limit = 12) {
     }
   }
 
-  const hits = [];
+  const rawHits = [];
   for (const [sym, bars] of Object.entries(hist)) {
     const last = bars[bars.length - 1];
-    if (!last || last.date !== latestDate || last.ltp <= 0 || last.amt < 1500000) continue; // min Rs 15 Lakh liquidity
+    if (!last || last.date !== latestDate || last.ltp <= 0 || last.amt < 1500000) continue;
     const prior = bars.slice(0, -1);
     if (prior.length < 3) continue;
 
@@ -4477,48 +4506,122 @@ function scanCanSlimSignals(limit = 12) {
     const isUpDay = last.pct > 0.3 || (last.ltp > last.open && last.pct >= 0);
     const isPocketPivot = isUpDay && last.qty > maxDownVol10 && last.ltp >= avgClose * 0.99 && rvol >= 1.15;
     const isBreakout = isUpDay && last.ltp >= maxPriorHigh * 0.995 && rvol >= 1.25;
-    const hasInstitutionalFlow = last.flowPct >= 2;
-
     if (!isPocketPivot && !isBreakout) continue;
 
-    let score = 60;
-    if (isPocketPivot) score += 15;
-    if (isBreakout) score += 12;
-    if (hasInstitutionalFlow) score += 10;
-    if (rvol >= 1.5) score += 5;
-    if (last.ltp > avgClose) score += 3;
-    score = Math.min(99, score);
+    // Multi-day Broker Accumulation Ratio (I = Institutional Sponsorship across ALL synced sessions)
+    const bNets = Object.values(multiBroker[sym] || {}).map(x => x.b - x.s);
+    const top5Acc = bNets.filter(x => x > 0).sort((a, b) => b - a).slice(0, 5).reduce((s, x) => s + x, 0);
+    const top5Dist = Math.abs(bNets.filter(x => x < 0).sort((a, b) => a - b).slice(0, 5).reduce((s, x) => s + x, 0));
+    const brokerAccRatio = top5Dist > 0 ? r2(top5Acc / top5Dist) : 1.5;
+
+    // Sector Rotation Phase (L = Leader or Laggard)
+    const secName = inferNepseSector({ sym, name: last.name });
+    const secObj = sectorMap[secName.toLowerCase()] || null;
+    const secPhase = secObj ? secObj.phase : 'NEUTRAL';
+    const isLeadingSec = secPhase.startsWith('LEADING') || secPhase.startsWith('IMPROVING');
+
+    const lv = liveMap[sym];
+    const ltp = r2(lv?.ltp || last.ltp);
+    const pct = r2(lv?.pct ?? last.pct);
+
+    let score = 52;
+    if (isPocketPivot) score += 14;
+    if (isBreakout) score += 11;
+    if (last.flowPct >= 2) score += 8;
+    if (brokerAccRatio >= 1.15) score += 7;
+    if (isLeadingSec) score += 6;
+    if (rvol >= 1.5) score += 4;
+    if (marketRegime === 'RISK-ON') score += 3;
+    else if (marketRegime === 'RISK-OFF') score -= 4;
+    score = Math.max(40, Math.min(99, score));
 
     const setup = (isPocketPivot && isBreakout)
       ? '⚡ CAN SLIM Pocket Pivot + Breakout'
       : (isPocketPivot ? '⚡ CAN SLIM Institutional Pocket Pivot' : '🚀 CAN SLIM High-Volume Breakout');
 
-    hits.push({
+    rawHits.push({
       sym,
-      name: last.name,
+      name: lv?.name || last.name,
+      sector: secName,
+      sectorPhase: secPhase,
       date: latestDate,
       setup,
       score,
-      ltp: r2(last.ltp),
-      pct: r2(last.pct),
+      ltp,
+      pct,
       rvol,
       turnoverCr: r2(last.amt / 1e7),
       brokerFlowPct: last.flowPct,
-      entryPrice: r2(last.ltp),
-      stopLoss: r2(last.ltp * 0.93),     // O'Neil classic 7% max stop-loss rule
-      target1: r2(last.ltp * 1.12),      // +12% first swing scale
-      target2: r2(last.ltp * 1.20)       // +20% O'Neil profit-taking rule
+      brokerAccRatio,
+      entryPrice: ltp,
+      stopLoss: r2(ltp * 0.93),
+      target1: r2(ltp * 1.12),
+      target2: r2(ltp * 1.20),
+      isPocketPivot,
+      isBreakout,
+      isLeadingSec
     });
   }
 
-  hits.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
-  return { ok: true, sessionDate: latestDate, count: hits.length, signals: hits.slice(0, limit) };
+  rawHits.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
+  const topCandidates = rawHits.slice(0, limit);
+
+  // 3. Enrich top 8 CAN SLIM candidates with LIVE MeroLagani Fundamentals (C & A = Earnings/ROE, N = 52W High proximity!)
+  const enriched = await Promise.all(topCandidates.map(async (item, idx) => {
+    let f = null;
+    if (idx < 8) {
+      f = await scrapeMeroLaganiFundamentals(item.sym).catch(() => null);
+    }
+    const eps = Number(f?.eps || 0);
+    const pe = Number(f?.pe || 0);
+    const bvps = Number(f?.bvps || 0);
+    const roe = (eps > 0 && bvps > 0) ? r2((eps / bvps) * 100) : null;
+    const high52w = Number(f?.high52w || 0);
+    const dist52wPct = (high52w > 0 && item.ltp > 0) ? r2(((item.ltp - high52w) / high52w) * 100) : null;
+
+    let adjScore = item.score;
+    if (eps > 15) adjScore += 4;
+    if (roe !== null && roe >= 14) adjScore += 3;
+    if (dist52wPct !== null && dist52wPct >= -12) adjScore += 3; // near 52W high!
+    adjScore = Math.min(99, adjScore);
+
+    const canslimChecklist = {
+      C_Earnings: eps > 0 ? `EPS Rs ${eps} (P/E ${pe || '-'}x)` : 'Floorsheet momentum',
+      A_AnnualGrowth: roe !== null ? `ROE ${roe}% • Div ${f?.totalDivPct ?? 0}%` : `Div ${f?.totalDivPct ?? 0}%`,
+      N_NewHigh: dist52wPct !== null ? `${dist52wPct}% from 52W High (Rs ${high52w})` : (item.isBreakout ? 'Multi-week Breakout' : 'Pivot Base'),
+      S_SupplyDemand: `RVol ${item.rvol}x • ${item.isPocketPivot ? 'Pocket Pivot' : 'Breakout Vol'}`,
+      L_LeaderSector: `${item.sector} (${item.sectorPhase})`,
+      I_Institutional: `Today Flow ${item.brokerFlowPct >= 0 ? '+' : ''}${item.brokerFlowPct}% • All-Days Acc Ratio ${item.brokerAccRatio}x`,
+      M_Market: `${marketRegime} (${marketBreadthPct}% Adv)`
+    };
+
+    return Object.assign({}, item, {
+      score: adjScore,
+      eps: eps || null,
+      pe: pe || null,
+      roePct: roe,
+      high52w: high52w || null,
+      dist52wPct,
+      canslimChecklist
+    });
+  }));
+
+  enriched.sort((a, b) => (b.score - a.score) || (b.rvol - a.rvol));
+  return {
+    ok: true,
+    sessionDate: latestDate,
+    dataSourcesUsed: `${allDates.length} Synced Floorsheets (${allDates[0]} → ${latestDate}) + Live NEPSE + Sector Rotation + 30D Broker Holding + MeroLagani Fundamentals`,
+    marketRegime,
+    marketBreadthPct,
+    count: rawHits.length,
+    signals: enriched
+  };
 }
 
-app.get('/api/scanner/canslim', (req, res) => {
+app.get('/api/scanner/canslim', async (req, res) => {
   try {
     const limit = Math.max(1, Math.min(30, parseInt(req.query.limit, 10) || 12));
-    res.json(scanCanSlimSignals(limit));
+    res.json(await scanCanSlimSignals(limit));
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -4693,7 +4796,7 @@ app.post('/api/telegram/notify-canslim', async (req, res) => {
     }
 
     // Otherwise run full market CAN SLIM scan and notify Telegram with all hits!
-    const scan = scanCanSlimSignals(8);
+    const scan = await scanCanSlimSignals(8);
     if (!scan.ok || !scan.signals.length) {
       return res.json({ ok: true, notified: false, count: 0, message: 'No CAN SLIM Pocket Pivot setups detected in latest session.' });
     }
