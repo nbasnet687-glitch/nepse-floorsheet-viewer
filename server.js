@@ -27,7 +27,8 @@ const nepseLive   = require('./nepse_live_extractor');
 const naasaX         = require('./naasa_x_ai');
 const backtestWinner = require('./backtest_winner_agent');
 const chiefAnalyst   = require('./chief_analyst_engine');
-const canCanDetector = require('./cancan_detector');
+const canCanDetector     = require('./cancan_detector');
+const naasaPdfStrategies = require('./naasa_pdf_strategies');
 const zlib           = require('zlib');
 const cors       = require('cors');
 const multer     = require('multer');
@@ -4729,6 +4730,145 @@ app.get('/api/scanner/cancan', async (req, res) => {
     const sym = String(req.query.sym || req.query.symbol || '').trim();
     const force = req.query.force === '1';
     res.json(await runCanCanMarketScan(limit, sym, force));
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── API: All 9 Naasa Workshop PDF Strategies (Multi-Strategy Confluence) ────
+let _naasaStratCache = { at: 0, key: '', data: null };
+
+async function runNaasaAllStrategiesScan(strategyFilter = 'all', limit = 12, targetSym = '', force = false) {
+  const filter = String(strategyFilter || 'all').toLowerCase().trim();
+  const allDates = getSyncedDatesList();
+  const latestDate = allDates.length ? allDates[allDates.length - 1] : new Date().toISOString().slice(0, 10);
+  const loaded = allDates.length ? floorsheetSync.loadDay(latestDate, false) : null;
+  const dayStocks = Array.isArray(loaded?.dayData?.stocks) ? loaded.dayData.stocks : [];
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  const metaBySym = {};
+  for (const s of dayStocks) {
+    const sym = String(s.sym || '').toUpperCase();
+    if (!sym) continue;
+    const bVals = Object.values(s.B || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+    const sVals = Object.values(s.S || {}).map(x => Array.isArray(x) ? Number(x[1] || 0) : Number(x || 0)).sort((a, b) => b - a);
+    const top3Net = ((bVals[0] || 0) + (bVals[1] || 0) + (bVals[2] || 0)) - ((sVals[0] || 0) + (sVals[1] || 0) + (sVals[2] || 0));
+    const amt = Number(s.amt || 0);
+    metaBySym[sym] = {
+      sym,
+      name: s.name || sym,
+      ltp: Number(s.ltp || 0),
+      pct: Number(s.pct || 0),
+      amt,
+      turnoverCr: r2(amt / 1e7),
+      brokerFlowPct: amt > 0 ? r2((top3Net / amt) * 100) : 0
+    };
+  }
+
+  let scanSymbols = [];
+  let mode = 'market';
+  if (targetSym) {
+    mode = 'single';
+    const liveRes = await nepseLive.getLiveNepseMarket(false).catch(() => null);
+    const catalog = getAllNepseScripCatalog(liveRes);
+    const resolved = resolveNepseScripsFromQuery(targetSym, catalog);
+    const sym = resolved[0] || String(targetSym).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (sym) scanSymbols = [sym];
+  } else {
+    const cacheKey = `${latestDate}_${filter}_${limit}`;
+    if (!force && _naasaStratCache.data && _naasaStratCache.key === cacheKey && (Date.now() - _naasaStratCache.at) < 10 * 60 * 1000) {
+      return _naasaStratCache.data;
+    }
+    scanSymbols = Object.values(metaBySym)
+      .filter(s => s.ltp > 0 && s.amt >= 500000)
+      .sort((a, b) => b.amt - a.amt)
+      .slice(0, 30)
+      .map(s => s.sym);
+  }
+
+  // Fetch candles in parallel batches of 6
+  const candleMap = {};
+  const ret20List = [];
+  for (let i = 0; i < scanSymbols.length; i += 6) {
+    const batch = scanSymbols.slice(i, i + 6);
+    await Promise.all(batch.map(async (sym) => {
+      try {
+        const cdlRes = await fetch(`http://127.0.0.1:${PORT}/api/chart/candles?symbol=${encodeURIComponent(sym)}`).then(r => r.json()).catch(() => null);
+        if (!cdlRes || !cdlRes.ok || !Array.isArray(cdlRes.candles) || cdlRes.candles.length < 35) return;
+        candleMap[sym] = cdlRes.candles;
+        const n = cdlRes.candles.length;
+        const c0 = Number(cdlRes.candles[n - 1].close ?? cdlRes.candles[n - 1].c ?? 0);
+        const c20 = Number(cdlRes.candles[n - 21].close ?? cdlRes.candles[n - 21].c ?? 0);
+        if (c0 > 0 && c20 > 0) ret20List.push(((c0 - c20) / c20) * 100);
+      } catch (e) {}
+    }));
+  }
+
+  // Market benchmark 20D return (median of scanned liquid stocks)
+  ret20List.sort((a, b) => a - b);
+  const benchmarkPct20d = ret20List.length ? r2(ret20List[Math.floor(ret20List.length / 2)]) : 0;
+
+  const bullish = [];
+  const bearish = [];
+  const strategyCounts = {};
+  for (const cat of naasaPdfStrategies.STRATEGY_CATALOG) strategyCounts[cat.id] = 0;
+
+  for (const sym of Object.keys(candleMap)) {
+    const res = naasaPdfStrategies.analyzeAllPdfStrategiesOnSymbol(sym, candleMap[sym], metaBySym[sym] || { sym }, benchmarkPct20d);
+    if (!res) continue;
+    for (const st of res.strategies) {
+      if (strategyCounts[st.id] !== undefined) strategyCounts[st.id]++;
+    }
+    if (filter !== 'all') {
+      const matched = res.strategies.filter(s => s.id === filter);
+      if (!matched.length) continue;
+      res.strategies = matched;
+      res.primaryStrategy = matched[0].name;
+      res.bias = matched[0].bias;
+      res.masterScore = matched[0].score;
+      res.tradePlan = {
+        entryPrice: matched[0].entryPrice || res.ltp,
+        stopLoss: matched[0].stopLoss,
+        target: matched[0].target,
+        riskReward: matched[0].riskReward
+      };
+    }
+    if (res.bias === 'BUY') bullish.push(res);
+    else bearish.push(res);
+  }
+
+  bullish.sort((a, b) => (b.masterScore - a.masterScore) || (b.confluenceCount - a.confluenceCount) || (b.turnoverCr - a.turnoverCr));
+  bearish.sort((a, b) => (b.masterScore - a.masterScore) || (b.confluenceCount - a.confluenceCount) || (b.turnoverCr - a.turnoverCr));
+
+  const payload = {
+    ok: true,
+    mode,
+    strategyFilter: filter,
+    sym: mode === 'single' ? (scanSymbols[0] || '') : undefined,
+    sessionDate: latestDate,
+    benchmarkPct20d,
+    scannedCount: Object.keys(candleMap).length,
+    catalog: naasaPdfStrategies.STRATEGY_CATALOG,
+    strategyCounts,
+    bullishCount: bullish.length,
+    bearishCount: bearish.length,
+    bullish: bullish.slice(0, limit),
+    bearish: bearish.slice(0, Math.min(limit, 8))
+  };
+
+  if (mode === 'market') {
+    _naasaStratCache = { at: Date.now(), key: `${latestDate}_${filter}_${limit}`, data: payload };
+  }
+  return payload;
+}
+
+app.get('/api/scanner/naasa-strategies', async (req, res) => {
+  try {
+    const strategy = String(req.query.strategy || 'all').toLowerCase().trim();
+    const limit = Math.max(1, Math.min(25, parseInt(req.query.limit, 10) || 12));
+    const sym = String(req.query.sym || req.query.symbol || '').trim();
+    const force = req.query.force === '1';
+    res.json(await runNaasaAllStrategiesScan(strategy, limit, sym, force));
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

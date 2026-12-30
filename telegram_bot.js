@@ -36,6 +36,7 @@ const BOT_COMMANDS = [
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
   { command: 'cancan',      description: 'Naasa CAN CAN Supply/Demand + Compression Scanner (/cancan NABIL)' },
+  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies Confluence Scanner (/strategies or /strategies NABIL)' },
   { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
   { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report (Auto-sent after sync)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
@@ -1453,6 +1454,115 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
+      if (action === 'strategies' || action === 'flz' || action === 'ftr' || action === 'caps' || action === 'ob' || action === 'vcp' || action === 'rs') {
+        const knownStrats = new Set(['all', 'cancan', 'flz', 'ftr', 'caps', 'ob', 'vsa_er', 'pattern', 'rs', 'candle']);
+        const rawP = String(param || '').trim();
+        let stratFilter = knownStrats.has(action) ? action : (action === 'vcp' ? 'pattern' : 'all');
+        let symQuery = '';
+        if (rawP) {
+          const pLow = rawP.toLowerCase();
+          if (knownStrats.has(pLow)) stratFilter = pLow;
+          else if (pLow === 'vcp') stratFilter = 'pattern';
+          else symQuery = rawP;
+        }
+        const qs = symQuery
+          ? `?sym=${encodeURIComponent(symQuery)}`
+          : `?strategy=${encodeURIComponent(stratFilter)}&limit=8`;
+        const d = await localJson(`/api/scanner/naasa-strategies${qs}`, {}, 45000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'Naasa PDF Strategies scanner unavailable')}`);
+          return;
+        }
+        const bull = d.bullish || [];
+        const bear = d.bearish || [];
+        if (!bull.length && !bear.length) {
+          await sendMessage(chatId, `📚 <b>All 9 Naasa PDF Strategies (${esc(d.sessionDate)})</b>\nNo active setups triggered for filter <b>${esc(symQuery || stratFilter.toUpperCase())}</b> right now.`);
+          return;
+        }
+        const topPick = bull[0] || bear[0];
+        // Render 90D Candlestick Chart PNG for the #1 Multi-Strategy Confluence Pick
+        try {
+          const cdlRes = await localJson(`/api/chart/candles?symbol=${encodeURIComponent(topPick.sym)}`, {}, 15000);
+          if (cdlRes && cdlRes.ok && Array.isArray(cdlRes.candles) && cdlRes.candles.length > 10) {
+            const all = cdlRes.candles.map(x => ({
+              date: String(x.time || x.date || ''),
+              o: Number(x.open ?? x.o ?? 0),
+              h: Number(x.high ?? x.h ?? 0),
+              l: Number(x.low ?? x.l ?? 0),
+              c: Number(x.close ?? x.c ?? 0),
+              v: Number(x.volume ?? x.v ?? 0)
+            })).filter(x => x.c > 0);
+            const sl = all.slice(-80);
+            const tp = topPick.tradePlan || {};
+            const extraLvls = [tp.entryPrice, tp.stopLoss, tp.target].filter(v => Number(v) > 0);
+            const pVals = [...sl.map(c => c.l), ...sl.map(c => c.h), ...extraLvls].filter(v => v > 0);
+            const pMin = Math.min(...pVals), pMax = Math.max(...pVals), span = Math.max(1, pMax - pMin);
+            const maxV = Math.max(1, ...sl.map(c => c.v));
+            const colors = sl.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+            const volColors = sl.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)'));
+            const tick = Math.max(0.35, span * 0.004);
+            const datasets = [
+              { type: 'bar', label: 'High-Low', data: sl.map(c => [c.l, c.h]), yAxisID: 'y', backgroundColor: colors, barThickness: 2, grouped: false, order: 2 },
+              { type: 'bar', label: 'Candles', data: sl.map(c => { const lo = Math.min(c.o, c.c), hi = Math.max(c.o, c.c); return [lo, hi === lo ? lo + tick : hi]; }), yAxisID: 'y', backgroundColor: colors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 1 },
+              { type: 'bar', label: 'Volume', data: sl.map(c => c.v), yAxisID: 'yVol', backgroundColor: volColors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 5 }
+            ];
+            if (tp.entryPrice) datasets.push({ type: 'line', label: `Entry ${tp.entryPrice}`, data: sl.map(() => tp.entryPrice), yAxisID: 'y', borderColor: '#22c55e', borderWidth: 1.6, borderDash: [6, 3], pointRadius: 0, order: 0 });
+            if (tp.stopLoss) datasets.push({ type: 'line', label: `Stop ${tp.stopLoss}`, data: sl.map(() => tp.stopLoss), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.6, borderDash: [3, 3], pointRadius: 0, order: 0 });
+            if (tp.target) datasets.push({ type: 'line', label: `Target ${tp.target}`, data: sl.map(() => tp.target), yAxisID: 'y', borderColor: '#a855f7', borderWidth: 1.6, borderDash: [5, 3], pointRadius: 0, order: 0 });
+            const chartCfg = {
+              type: 'bar',
+              data: { labels: sl.map(c => c.date.slice(5)), datasets },
+              options: {
+                layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+                plugins: {
+                  title: { display: true, text: `NAASA PDF #1: ${topPick.sym} (${topPick.masterScore}/100, ${topPick.confluenceCount}x Confluence) | ${topPick.primaryStrategy}`, color: '#f8fafc', font: { size: 14, weight: 'bold' } },
+                  legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+                },
+                scales: {
+                  x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+                  y: { position: 'right', min: r2(Math.max(0, pMin - span * 0.28)), max: r2(pMax + span * 0.08), ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                  yVol: { position: 'left', display: false, min: 0, max: Math.round(maxV * 4.5), grid: { display: false } }
+                }
+              }
+            };
+            const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+            await sendPhoto(chatId, png, `naasa_strat_${topPick.sym}.png`, `📚 <b>#1 Naasa PDF Confluence — ${esc(topPick.sym)}</b> (${topPick.masterScore}/100 • ${topPick.confluenceCount} strategies aligned)\n<b>${esc(topPick.primaryStrategy)}</b> | Entry Rs ${tp.entryPrice || topPick.ltp}${tp.stopLoss ? ` • SL Rs ${tp.stopLoss}` : ''}${tp.target ? ` • Target Rs ${tp.target}` : ''}`);
+          }
+        } catch (imgErr) {}
+
+        const fmtList = (arr, icon) => arr.slice(0, 5).map((x, i) => {
+          const tags = x.strategies.map(s => s.name).join(' + ');
+          const tp = x.tradePlan || {};
+          return `${i + 1}. ${icon} <b>${esc(x.sym)}</b> (<b>${x.masterScore}/100</b> • ${x.confluenceCount}x Confluence) — Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n` +
+            `   • Strategies: <i>${esc(tags)}</i>\n` +
+            `   • Plan: Entry <b>Rs ${tp.entryPrice || x.ltp}</b>${tp.stopLoss ? ` • SL <b>Rs ${tp.stopLoss}</b>` : ''}${tp.target ? ` • Target <b>Rs ${tp.target}</b>` : ''}${tp.riskReward ? ` (R:R ${tp.riskReward}x)` : ''}`;
+        }).join('\n\n');
+
+        const countsSummary = Object.entries(d.strategyCounts || {})
+          .filter(([, cnt]) => cnt > 0)
+          .map(([k, cnt]) => `${k.toUpperCase()}:${cnt}`)
+          .join(' • ');
+
+        const top3 = [...bull, ...bear].slice(0, 3).map(x => x.sym);
+        await sendMessage(chatId, [
+          `📚 <b>ALL 9 NAASA PDF STRATEGIES (${esc(d.sessionDate)})</b>`,
+          `Filter: <b>${esc(symQuery ? symQuery.toUpperCase() : stratFilter.toUpperCase())}</b> • Scanned <b>${d.scannedCount}</b> stocks • 20D Benchmark: ${d.benchmarkPct20d >= 0 ? '+' : ''}${d.benchmarkPct20d}%`,
+          countsSummary ? `📊 Active Triggers: <code>${esc(countsSummary)}</code>` : '',
+          bull.length ? `\n<b>🟢 TOP BUY CONFLUENCE SETUPS (${d.bullishCount}):</b>\n${fmtList(bull, '🟢')}` : '',
+          bear.length ? `\n<b>🔴 TOP SELL / AVOID WARNINGS (${d.bearishCount}):</b>\n${fmtList(bear, '🔴')}` : '',
+          `\n<i>Filter by strategy: <code>/flz</code> • <code>/ftr</code> • <code>/caps</code> • <code>/ob</code> • <code>/vcp</code> • <code>/rs</code> • <code>/cancan</code> • or <code>/strategies NABIL</code></i>`
+        ].filter(Boolean).join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
+              [{ text: '💃 CAN CAN', callback_data: 'cancan:' }, { text: '🚩 FLZ', callback_data: 'strategies:flz' }, { text: '🔁 FTR', callback_data: 'strategies:ftr' }],
+              [{ text: '🧱 Order Block', callback_data: 'strategies:ob' }, { text: '📐 VCP', callback_data: 'strategies:pattern' }, { text: '📈 RS Leader', callback_data: 'strategies:rs' }]
+            ]
+          }
+        });
+        return;
+      }
+
       if (action === 'cancan') {
         const symQuery = String(param || '').trim();
         const qs = symQuery ? `?sym=${encodeURIComponent(symQuery)}` : '?limit=10';
@@ -2180,6 +2290,14 @@ function createTelegramBotService(deps = {}) {
     }
     if (/^[^\w/]*(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(normRaw)) {
       return dispatchAction(chatId, 'heatmap', normRaw.replace(/^[^\w/]*(heat\s*map|heatmap)/i, '').trim());
+    }
+    if (/^[^\w/]*(all\s*strategies|strategies|naasa\s*strategies|pdf\s*strategies)(\s+[A-Za-z0-9_]+)?$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'strategies', normRaw.replace(/^[^\w/]*(all\s*strategies|strategies|naasa\s*strategies|pdf\s*strategies)/i, '').trim());
+    }
+    if (/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp)(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
+      const m = normRaw.match(/^[^\w/]*(flz|ftr|caps|order\s*block|ob|vcp)(?:\s+([A-Za-z0-9]+))?$/i);
+      const act = m[1].toLowerCase().replace(/\s+/g, '') === 'orderblock' ? 'ob' : m[1].toLowerCase();
+      return dispatchAction(chatId, act, m[2] || '');
     }
     if (/^[^\w/]*(can\s*can|cancan)(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
       return dispatchAction(chatId, 'cancan', normRaw.replace(/^[^\w/]*(can\s*can|cancan)/i, '').trim());
