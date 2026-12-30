@@ -18,9 +18,9 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '🏆 Winning Trade' }, { text: '⚡ Ask X AI' }, { text: '🗺️ Heatmap' }],
-    [{ text: '📊 Market' }, { text: '🧭 Sectors' }, { text: '🚨 CAN SLIM' }],
-    [{ text: '🕯️ VSA' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }]
+    [{ text: '📚 Strategies' }, { text: '💃 CAN CAN' }, { text: '🗺️ Heatmap' }],
+    [{ text: '🏆 Winning Trade' }, { text: '⚡ Ask X AI' }, { text: '📊 Market' }],
+    [{ text: '🧭 Sectors' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -28,16 +28,15 @@ const MAIN_REPLY_KEYBOARD = {
 
 const BOT_COMMANDS = [
   { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
+  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies Confluence Scanner (/strategies or /strategies NABIL)' },
+  { command: 'cancan',      description: 'Naasa CAN CAN Supply/Demand + Compression Scanner (/cancan NABIL)' },
   { command: 'chief',       description: 'Wall St Chief Analyst 7-Gate Buy & Sell Protocol (/chief NABIL)' },
   { command: 'daily',       description: 'Daily Market Update: Which Stock to BUY & Why / SELL & Why' },
   { command: 'winner',      description: 'Backtest AI Agent: Find winning strategy & #1 stock to trade' },
   { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
   { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
-  { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
-  { command: 'cancan',      description: 'Naasa CAN CAN Supply/Demand + Compression Scanner (/cancan NABIL)' },
-  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies Confluence Scanner (/strategies or /strategies NABIL)' },
-  { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
+  { command: 'canslim',     description: 'CAN SLIM 7-Letter Institutional Breakout Scanner + Chart PNG' },
   { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report (Auto-sent after sync)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
   { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
@@ -50,8 +49,6 @@ const BOT_COMMANDS = [
   { command: 'update',      description: 'Download latest NEPSE floorsheet & refresh all charts' },
   { command: 'market',      description: 'Accurate NEPSE market breadth, turnover & top movers' },
   { command: 'stock',       description: 'Floorsheet LTP, VWAP, OHLC & Broker Flow (/stock NABIL)' },
-  { command: 'plan',        description: 'Buffett + Jim Simons + Wall St Entry/Exit (/plan NABIL)' },
-  { command: 'candle',      description: 'Candle & Volume Forecast (/candle NABIL)' },
   { command: 'scan',        description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
   { command: 'watchlist',   description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
   { command: 'news',        description: 'Latest stock news & sentiment (/news NABIL)' },
@@ -2257,10 +2254,12 @@ function createTelegramBotService(deps = {}) {
     // Map Reply Keyboard tap buttons cleanly to actions (strip Unicode \uFE0F variation selectors so iOS/Android/Desktop all match!)
     const stripVs = (s) => String(s || '').replace(/\uFE0F/g, '').toLowerCase().trim();
     const btnMap = {
+      '📚 strategies': ['strategies', ''],
+      '💃 can can': ['cancan', ''],
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
       '🚨 can slim': ['canslim', ''],
-      '🕯 vsa': ['vsa', ''],
+      '🕯 vsa': ['strategies', 'vsa_er'],
       '🏛 regime': ['regime', ''],
       '🏆 winning trade': ['winner', ''],
       '⚡ ask x ai': ['xchat', ''],
@@ -2449,11 +2448,10 @@ function createTelegramBotService(deps = {}) {
     if (!cfg.token || !targets.length) {
       return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
     }
-    const [mkt, sr, cs, cc] = await Promise.all([
+    const [mkt, sr, ns] = await Promise.all([
       buildMarketSummaryPayload(),
       localJson('/api/market/sector-rotation').catch(() => null),
-      localJson('/api/scanner/canslim?limit=5').catch(() => null),
-      localJson('/api/scanner/cancan?limit=4', {}, 35000).catch(() => null)
+      localJson('/api/scanner/naasa-strategies?limit=5', {}, 35000).catch(() => null)
     ]);
     let secBlock = '';
     if (sr && sr.ok && Array.isArray(sr.sectors)) {
@@ -2467,15 +2465,23 @@ function createTelegramBotService(deps = {}) {
         lag.length  ? `🔴 Lagging: ${esc(lag.join(' • '))}` : ''
       ].filter(Boolean).join('\n');
     }
-    let csBlock = '';
-    if (cs && cs.ok && Array.isArray(cs.signals) && cs.signals.length) {
-      csBlock = `\n\n🚨 <b>CAN SLIM Alerts Detected (${cs.count}):</b>\n` +
-        cs.signals.slice(0, 4).map(x => `• ⚡ <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%) | Vol ${x.rvol}x | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`).join('\n');
-    }
-    let ccBlock = '';
-    if (cc && cc.ok && Array.isArray(cc.bullish) && cc.bullish.length) {
-      ccBlock = `\n\n💃 <b>Naasa CAN CAN Demand Alerts (${cc.bullishCount}):</b>\n` +
-        cc.bullish.slice(0, 3).map(x => `• 🟢 <b>${esc(x.sym)}</b> Rs ${x.ltp} | Demand Rs ${x.demandZone.distal}–${x.demandZone.proximal} | SL Rs ${x.tradePlan.stopLoss} → Target Rs ${x.tradePlan.targetSupply} (R:R ${x.tradePlan.riskReward}x)`).join('\n');
+    let stratBlock = '';
+    if (ns && ns.ok) {
+      const buys = (ns.bullish || []).slice(0, 3);
+      const sells = (ns.bearish || []).slice(0, 2);
+      const lines = [];
+      if (buys.length) {
+        lines.push(`\n\n📚 <b>Naasa 9-Strategy Confluence BUY Alerts (${ns.bullishCount}):</b>`);
+        buys.forEach(x => {
+          const tp = x.tradePlan || {};
+          lines.push(`• 🟢 <b>${esc(x.sym)}</b> (${x.masterScore}/100, ${x.confluenceCount}x) Rs ${x.ltp} | ${esc(x.primaryStrategy)}${tp.stopLoss ? ` • SL Rs ${tp.stopLoss}` : ''}${tp.target ? ` → T Rs ${tp.target}` : ''}`);
+        });
+      }
+      if (sells.length) {
+        lines.push(`\n🔴 <b>Bearish Supply / Avoid Warnings (${ns.bearishCount}):</b>`);
+        sells.forEach(x => lines.push(`• ⚠️ <b>${esc(x.sym)}</b> (${x.masterScore}/100) Rs ${x.ltp} | ${esc(x.primaryStrategy)}`));
+      }
+      stratBlock = lines.join('\n');
     }
 
     const sendToAll = async (text, extra) => {
@@ -2484,7 +2490,7 @@ function createTelegramBotService(deps = {}) {
       }
     };
 
-    await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}${ccBlock}`, mkt.extra);
+    await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${stratBlock}`, mkt.extra);
     // Automatically send the Daily "Which Stock to BUY & Why / Which Stock to SELL & Why" Brief!
     try {
       const brief = await buildDailyBuySellWhyPayload();
