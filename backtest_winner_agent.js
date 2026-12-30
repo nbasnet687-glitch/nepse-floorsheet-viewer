@@ -172,7 +172,7 @@ function backtestStrategy(candles, feat, strat, startIdx, endIdx) {
   let highest = 0;
   const rets = [];
 
-  for (let i = Math.max(52, startIdx); i < Math.min(candles.length, endIdx); i++) {
+  for (let i = Math.max(20, startIdx); i < Math.min(candles.length, endIdx); i++) {
     const bar = candles[i];
     if (inPos) {
       highest = Math.max(highest, bar.h);
@@ -225,16 +225,22 @@ function backtestStrategy(candles, feat, strat, startIdx, endIdx) {
 
 function evaluateSymbolAllStrategies(sym, rawCandles, meta = {}) {
   const candles = normalizeCandles(rawCandles);
-  if (candles.length < 90) return null;
+  if (candles.length < 30) return null;
   const feat = computeIndicators(candles);
+  const startBar = Math.min(20, Math.floor(candles.length * 0.15));
   const splitIdx = Math.floor(candles.length * 0.70);
   const lastIdx = candles.length - 1;
   const lastBar = candles[lastIdx];
 
+  // Also locate exact index of earliest synced floorsheet date in the system if provided
+  const fsStartDate = String(meta.systemSyncedFrom || '');
+  const fsStartIdx = fsStartDate ? Math.max(startBar, candles.findIndex(c => c.date >= fsStartDate)) : splitIdx;
+
   let best = null;
   for (const strat of STRATEGIES) {
-    const full = backtestStrategy(candles, feat, strat, 52, candles.length);
+    const full = backtestStrategy(candles, feat, strat, startBar, candles.length);
     const oos  = backtestStrategy(candles, feat, strat, splitIdx, candles.length);
+    const fsWin = backtestStrategy(candles, feat, strat, fsStartIdx, candles.length);
     if (full.trades < 3) continue;
 
     // Check if the winning strategy is triggering NOW (last 2 bars) or near entry!
@@ -264,7 +270,10 @@ function evaluateSymbolAllStrategies(sym, rawCandles, meta = {}) {
         sym: String(sym).toUpperCase(),
         name: meta.name || sym,
         date: lastBar.date,
-        backtestRange: `${candles[52].date} → ${lastBar.date}`,
+        dataFetchedFrom: candles[0].date,
+        totalBarsFetched: candles.length,
+        backtestRange: `${candles[startBar].date} → ${lastBar.date}`,
+        floorsheetWindowRange: `${candles[Math.min(fsStartIdx, lastIdx)].date} → ${lastBar.date}`,
         ltp,
         pct: r2(meta.pct || 0),
         turnoverCr: r2(meta.turnoverCr || 0),
@@ -276,6 +285,7 @@ function evaluateSymbolAllStrategies(sym, rawCandles, meta = {}) {
         edgeScore,
         backtest: full,
         oosValidation: oos,
+        floorsheetWindowBacktest: fsWin,
         tradePlan: {
           entryPrice: triggerNow ? ltp : r2(ltp * 0.992),
           stopLoss: sl,

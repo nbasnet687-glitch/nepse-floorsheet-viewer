@@ -1067,9 +1067,10 @@ function createTelegramBotService(deps = {}) {
           `${i + 2}. <b>${esc(x.sym)}</b> (${esc(x.strategyName)}) — Win <b>${x.backtest.winRatePct}%</b> | Net <b>${x.backtest.netReturnPct >= 0 ? '+' : ''}${x.backtest.netReturnPct}%</b> | Entry Rs ${x.tradePlan.entryPrice} → T1 Rs ${x.tradePlan.target1} | ${esc(x.liveSignal)}`
         ).join('\n');
 
+        const fsBt = p.floorsheetWindowBacktest || {};
         await sendMessage(chatId, [
           `🏆 <b>AI BACKTEST WINNING STRATEGY AGENT (${esc(d.sessionDate)})</b>`,
-          `<i>Tested ${d.totalBacktestsRun} historical backtests (${esc(p.backtestRange)}) with 0.85% NEPSE fees</i>`,
+          `📅 System Data Fetched From: <b>${esc(p.dataFetchedFrom || d.systemSyncedFrom)} → ${esc(p.date)}</b> (${p.totalBarsFetched || 0} bars • ${d.totalBacktestsRun} backtests • 0.85% NEPSE fees)`,
           ``,
           `🥇 <b>#1 TOP STOCK TO TRADE: ${esc(p.sym)}</b> (${esc(p.name)})`,
           `⚡ Signal: <b>${esc(p.liveSignal)}</b> | Strategy: <b>${esc(p.strategyName)}</b>`,
@@ -1077,10 +1078,11 @@ function createTelegramBotService(deps = {}) {
           `🛑 Hard Stop-Loss: <b>Rs ${tp.stopLoss}</b> | Fee Break-Even: Rs ${tp.feeBreakEven}`,
           `⚖️ Quarter-Kelly Position Size: <b>${tp.positionSizePct}%</b> of capital | Broker Flow: ${p.brokerFlowPct >= 0 ? '+' : ''}${p.brokerFlowPct}%`,
           ``,
-          `<b>📊 Verified Historical Backtest Proof (${esc(p.backtestRange)}):</b>`,
-          `• Full Backtest: <b>${bt.trades}</b> trades • Win Rate <b>${bt.winRatePct}%</b> • Net Return <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b>`,
-          `• Profit Factor: <b>${bt.profitFactor}</b> • Sharpe: <b>${bt.sharpe}</b> • Max Drawdown: <b>${bt.maxDrawdownPct}%</b>`,
+          `<b>📊 Verified Backtest Proof From First Fetched Date:</b>`,
+          `• Full History (${esc(p.backtestRange)}): <b>${bt.trades}</b> trades • Win <b>${bt.winRatePct}%</b> • Net <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b> • PF ${bt.profitFactor} • Sharpe ${bt.sharpe} • MaxDD ${bt.maxDrawdownPct}%`,
+          `• Synced Floorsheet Window (${esc(p.floorsheetWindowRange || '')}): <b>${fsBt.trades || 0}</b> trades • Win <b>${fsBt.winRatePct ?? 0}%</b> • Net <b>${(fsBt.netReturnPct ?? 0) >= 0 ? '+' : ''}${fsBt.netReturnPct ?? 0}%</b>`,
           `• Unseen 30% OOS Validation: Win <b>${oos.winRatePct}%</b> • Return <b>${oos.netReturnPct >= 0 ? '+' : ''}${oos.netReturnPct}%</b>`,
+          d.aiAgentThesis ? `\n🤖 <b>AI Agent Verdict (${esc(d.aiAgentModel || 'AI')}):</b>\n${esc(d.aiAgentThesis)}` : '',
           runners ? `\n<b>🥈 Runner-Up Backtest Winners:</b>\n${runners}` : '',
           `\n<i>⚠️ Always respect the Hard Stop-Loss — backtests measure historical edge, not guaranteed profit.</i>`
         ].filter(Boolean).join('\n'), {
@@ -2131,11 +2133,13 @@ function createTelegramBotService(deps = {}) {
         const p = w.topPick, bt = p.backtest || {}, tp = p.tradePlan || {};
         await sendMessage(cfg.chatId, [
           `🏆 <b>AUTO BACKTEST WINNING TRADE PICK (${esc(w.sessionDate)})</b>`,
+          `📅 Data From: <b>${esc(p.dataFetchedFrom || w.systemSyncedFrom)} → ${esc(p.date)}</b> (${p.totalBarsFetched || 0} bars)`,
           `🥇 <b>${esc(p.sym)}</b> — <b>${esc(p.strategyName)}</b> (${esc(p.liveSignal)})`,
-          `📊 Backtest (${esc(p.backtestRange)}): Win <b>${bt.winRatePct}%</b> | Net <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b> | PF ${bt.profitFactor} | Sharpe ${bt.sharpe}`,
+          `📊 Backtest: Win <b>${bt.winRatePct}%</b> | Net <b>${bt.netReturnPct >= 0 ? '+' : ''}${bt.netReturnPct}%</b> | PF ${bt.profitFactor} | Sharpe ${bt.sharpe}`,
           `💰 Entry: <b>Rs ${tp.entryPrice}</b> | 🎯 T1: <b>Rs ${tp.target1}</b> (${tp.riskReward}R) | 🛑 Stop: <b>Rs ${tp.stopLoss}</b> | Kelly Size: <b>${tp.positionSizePct}%</b>`,
+          w.aiAgentThesis ? `\n🤖 <b>AI Agent (${esc(w.aiAgentModel || 'AI')}):</b>\n${esc(w.aiAgentThesis)}` : '',
           `\n<i>Tap below for full chart &amp; runner-ups, or send <code>/winner</code> anytime!</i>`
-        ].join('\n'), {
+        ].filter(Boolean).join('\n'), {
           reply_markup: {
             inline_keyboard: [[
               { text: `🏆 Full Backtest Report`, callback_data: 'winner:' },

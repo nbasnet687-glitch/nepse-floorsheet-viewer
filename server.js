@@ -5172,7 +5172,8 @@ async function runWinningTradeBacktestScan(force = false) {
           ltp: s.ltp,
           pct: s.pct,
           turnoverCr: Math.round((amt / 1e7) * 100) / 100,
-          brokerFlowPct: flowPct
+          brokerFlowPct: flowPct,
+          systemSyncedFrom: allDates[0]
         });
       } catch (e) { return null; }
     }));
@@ -5180,13 +5181,36 @@ async function runWinningTradeBacktestScan(force = false) {
   }
 
   results.sort((a, b) => b.edgeScore - a.edgeScore);
+  const topPick = results[0] || null;
+
+  // Ask the AI Agent (Gemini 3.5 Flash Lite / Local LLM) to review the winning backtest & write a crisp Trade Thesis
+  let aiAgentThesis = '';
+  let aiAgentModel = 'Quantitative Backtest Engine';
+  if (topPick) {
+    try {
+      const sysP = 'You are an elite NEPSE Quantitative Trading AI Agent. Give a crisp 3-bullet Trade Thesis (under 95 words total) explaining why the winning backtest strategy works on this stock, the exact entry/stop/target discipline, and the key risk to watch. Use only the provided verified numbers.';
+      const usrP = `Winning Backtest Pick: ${topPick.sym} (${topPick.name}) | Data Fetched From: ${topPick.dataFetchedFrom} to ${topPick.date} (${topPick.totalBarsFetched} bars) | Strategy: ${topPick.strategyName} | Signal: ${topPick.liveSignal} | Full Backtest: ${topPick.backtest.trades} trades, Win ${topPick.backtest.winRatePct}%, Net ${topPick.backtest.netReturnPct}%, PF ${topPick.backtest.profitFactor}, Sharpe ${topPick.backtest.sharpe}, MaxDD ${topPick.backtest.maxDrawdownPct}% | Unseen OOS: ${topPick.oosValidation.netReturnPct}% | Plan: Entry Rs ${topPick.tradePlan.entryPrice}, Target 1 Rs ${topPick.tradePlan.target1}, Stop Rs ${topPick.tradePlan.stopLoss}, Kelly Size ${topPick.tradePlan.positionSizePct}%, Broker Flow ${topPick.brokerFlowPct}%.`;
+      const msgs = [{ role: 'user', content: usrP }];
+      let aiRes = await queryGoogleGeminiCloud(sysP, msgs, 15000);
+      if (!aiRes) aiRes = await queryLocalOllamaChat(sysP, msgs, '', '', 25000);
+      if (aiRes && aiRes.answer) {
+        aiAgentThesis = aiRes.answer.trim();
+        aiAgentModel = aiRes.model || aiRes.source;
+      }
+    } catch (e) {}
+  }
+
   const payload = {
     ok: results.length > 0,
     sessionDate: latestDate,
+    systemSyncedFrom: allDates[0],
+    totalSyncedDays: allDates.length,
     generatedAt: new Date().toISOString(),
     totalStocksTested: results.length,
     totalBacktestsRun: results.length * backtestWinner.STRATEGIES.length,
-    topPick: results[0] || null,
+    topPick,
+    aiAgentModel,
+    aiAgentThesis,
     runnerUps: results.slice(1, 5),
     allRanked: results.slice(0, 8)
   };
