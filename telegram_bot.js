@@ -18,42 +18,28 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '📚 Strategies' }, { text: '💃 CAN CAN' }, { text: '🗺️ Heatmap' }],
-    [{ text: '🏆 Winning Trade' }, { text: '⚡ Ask X AI' }, { text: '📊 Market' }],
-    [{ text: '🧭 Sectors' }, { text: '🏦 Holding NABIL' }, { text: '🏛️ Fundamental NABIL' }]
+    [{ text: '🎯 Buy / Sell Today' }, { text: '📚 All Strategies' }, { text: '💃 CAN CAN' }],
+    [{ text: '🏆 Best Trade' }, { text: '🗺️ Heatmap' }, { text: '📊 Market' }],
+    [{ text: '🧭 Sectors' }, { text: '🏦 Top 10 Brokers' }, { text: '🤖 Ask AI' }]
   ],
   resize_keyboard: true,
   is_persistent: true
 };
 
 const BOT_COMMANDS = [
-  { command: 'start',       description: 'Open menu buttons & register chat for auto-updates' },
-  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies Confluence Scanner (/strategies or /strategies NABIL)' },
-  { command: 'cancan',      description: 'Naasa CAN CAN Supply/Demand + Compression Scanner (/cancan NABIL)' },
-  { command: 'chief',       description: 'Wall St Chief Analyst 7-Gate Buy & Sell Protocol (/chief NABIL)' },
-  { command: 'daily',       description: 'Daily Market Update: Which Stock to BUY & Why / SELL & Why' },
-  { command: 'winner',      description: 'Backtest AI Agent: Find winning strategy & #1 stock to trade' },
-  { command: 'heatmap',     description: 'Visual Naasa X Market Heatmap PNG (/heatmap or /heatmap hydro)' },
-  { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
-  { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
-  { command: 'canslim',     description: 'CAN SLIM 7-Letter Institutional Breakout Scanner + Chart PNG' },
-  { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report (Auto-sent after sync)' },
-  { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
-  { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
-  { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
-  { command: 'sector',      description: 'Sector Rotation Chart: Leading, Improving & Lagging sectors' },
-  { command: 'chart',       description: 'Candlestick Chart + SMA20/EMA50 & Entry/Exit (/chart NABIL)' },
-  { command: 'live',        description: 'Live NEPSE market quotes & top gainers (/live or /live NABIL)' },
-  { command: 'algo',        description: 'Self-Training Agentic Algo AI Signal (/algo NABIL)' },
-  { command: 'train',       description: 'Run new self-training evolution cycle (/train NABIL)' },
-  { command: 'update',      description: 'Download latest NEPSE floorsheet & refresh all charts' },
-  { command: 'market',      description: 'Accurate NEPSE market breadth, turnover & top movers' },
-  { command: 'stock',       description: 'Floorsheet LTP, VWAP, OHLC & Broker Flow (/stock NABIL)' },
-  { command: 'scan',        description: 'MCP Quantitative Stock Scanner (Buy & Sell setups)' },
-  { command: 'watchlist',   description: 'Live snapshot of your saved watchlist (/watch NABIL CIT)' },
-  { command: 'news',        description: 'Latest stock news & sentiment (/news NABIL)' },
-  { command: 'ai',          description: 'Ask Newman AI (Claude-style universal assistant)' },
-  { command: 'status',      description: 'NEPSE clock, synced sessions & Ollama status' }
+  { command: 'start',       description: 'Open easy button menu & enable daily 3:15 PM alerts' },
+  { command: 'daily',       description: 'Today\'s Market Brief: Which Stock to BUY & SELL' },
+  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies (/strategies or /strategies NABIL)' },
+  { command: 'cancan',      description: 'CAN CAN Supply/Demand + Chart (/cancan or /cancan NABIL)' },
+  { command: 'winner',      description: 'Backtest AI: #1 Winning Strategy & Stock to Trade' },
+  { command: 'chief',       description: 'Buy or Sell Verdict on any stock (/chief NABIL)' },
+  { command: 'heatmap',     description: 'Visual Market Heatmap PNG (/heatmap or /heatmap hydro)' },
+  { command: 'chart',       description: 'Candlestick Chart + Entry/Exit (/chart NABIL)' },
+  { command: 'holding',     description: 'Broker Holding 1D–1Y (/holding NABIL)' },
+  { command: 'fundamental', description: 'Fundamental + Buffett + Simons (/fundamental NABIL)' },
+  { command: 'sector',      description: 'Sector Rotation: Leading, Improving & Lagging' },
+  { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report' },
+  { command: 'ai',          description: 'Ask AI anything about NEPSE (/ai best hydro stock)' }
 ];
 
 function createTelegramBotService(deps = {}) {
@@ -244,14 +230,14 @@ function createTelegramBotService(deps = {}) {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: `🏦 Holding ${s}`, callback_data: `holding:${s}` },
-            { text: `🏛️ Fund ${s}`, callback_data: `fundamental:${s}` },
-            { text: `📊 Chart ${s}`, callback_data: `chart:${s}` }
+            { text: `📊 Chart ${s}`, callback_data: `chart:${s}` },
+            { text: `📚 Strategies ${s}`, callback_data: `strategies:${s}` },
+            { text: `💃 CAN CAN`, callback_data: `cancan:${s}` }
           ],
           [
-            { text: `🤖 Algo ${s}`, callback_data: `algo:${s}` },
-            { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` },
-            { text: `🧭 Sectors`, callback_data: `sector:` }
+            { text: `👔 Buy/Sell ${s}`, callback_data: `chief:${s}` },
+            { text: `🏦 Holding ${s}`, callback_data: `holding:${s}` },
+            { text: `🏛️ Fund ${s}`, callback_data: `fundamental:${s}` }
           ]
         ]
       }
@@ -492,15 +478,13 @@ function createTelegramBotService(deps = {}) {
       if (action === 'start' || action === 'help') {
         saveConfig({ chatId });
         await sendMessage(chatId, [
-          `🤖 <b>NEPSE Pro Trader &amp; Newman AI Bot Ready!</b>`,
-          `Chat ID: <code>${esc(chatId)}</code> (auto-updates at 3:15 PM NST enabled)`,
+          `🤖 <b>NEPSE AI Trading Assistant Ready!</b>`,
+          `🔔 Auto-updates enabled at <b>3:15 PM NST</b> (Sun–Thu)`,
           ``,
-          `<b>Easy Access:</b>`,
-          `• Tap any button on the bottom menu keyboard — no typing needed!`,
-          `• Or simply type any stock symbol (e.g. <code>NABIL</code>, <code>CIT</code>, <code>SHIVM</code>) for instant accurate data &amp; Entry/Exit buttons.`,
-          ``,
-          `<b>Commands:</b>`,
-          `<code>/chart NABIL</code> • <code>/sector</code> • <code>/update</code> • <code>/market</code> • <code>/regime</code> • <code>/scan</code> • <code>/watchlist</code> • <code>/stock NABIL</code> • <code>/plan NABIL</code> • <code>/candle NABIL</code> • <code>/news NABIL</code> • <code>/ai &lt;question&gt;</code>`
+          `<b>3 Easy Ways to Use Me (No Commands Needed!):</b>`,
+          `1️⃣ <b>Tap any button below</b> — Today's Buy/Sell, All 9 Strategies, CAN CAN, Heatmap, Sectors &amp; Top 10 Brokers.`,
+          `2️⃣ <b>Type any stock symbol</b> (e.g. <code>NABIL</code>, <code>SHEL</code>, <code>SAHAS</code>) → instant price, broker flow &amp; 1-tap Chart / Buy-Sell buttons.`,
+          `3️⃣ <b>Talk normally</b> — e.g. <i>"should I buy SAHAS"</i>, <i>"chart NABIL"</i>, <i>"holding SHIVM"</i>, or <i>"best hydro stock"</i>.`
         ].join('\n'), { reply_markup: MAIN_REPLY_KEYBOARD });
         return;
       }
@@ -2254,16 +2238,21 @@ function createTelegramBotService(deps = {}) {
     // Map Reply Keyboard tap buttons cleanly to actions (strip Unicode \uFE0F variation selectors so iOS/Android/Desktop all match!)
     const stripVs = (s) => String(s || '').replace(/\uFE0F/g, '').toLowerCase().trim();
     const btnMap = {
+      '🎯 buy / sell today': ['daily', ''],
+      '📚 all strategies': ['strategies', ''],
       '📚 strategies': ['strategies', ''],
       '💃 can can': ['cancan', ''],
+      '🏆 best trade': ['winner', ''],
+      '🏆 winning trade': ['winner', ''],
+      '🗺 heatmap': ['heatmap', ''],
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
+      '🏦 top 10 brokers': ['top10', ''],
+      '🤖 ask ai': ['xchat', ''],
+      '⚡ ask x ai': ['xchat', ''],
       '🚨 can slim': ['canslim', ''],
       '🕯 vsa': ['strategies', 'vsa_er'],
       '🏛 regime': ['regime', ''],
-      '🏆 winning trade': ['winner', ''],
-      '⚡ ask x ai': ['xchat', ''],
-      '🗺 heatmap': ['heatmap', ''],
       '🔄 update data': ['update', ''],
       '🎯 scan picks': ['scan', ''],
       '⭐ watchlist': ['watchlist', ''],
@@ -2279,6 +2268,20 @@ function createTelegramBotService(deps = {}) {
     const normRaw = stripVs(raw);
     const mapped = btnMap[normRaw];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
+
+    // Natural plain-English shortcuts so the user never has to remember "/" commands!
+    if (/^(hi|hello|hey|menu|start|help|home)$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'start', '');
+    }
+    if (/^(buy\s*\/?\s*sell(\s+today)?|what\s+to\s+buy|which\s+stock\s+to\s+buy|daily(\s+update|\s+brief)?)$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'daily', '');
+    }
+    const mChart = normRaw.match(/^(?:chart\s+([a-z0-9]+)|([a-z0-9]+)\s+chart)$/i);
+    if (mChart) return dispatchAction(chatId, 'chart', (mChart[1] || mChart[2]).toUpperCase());
+    const mFund = normRaw.match(/^(?:(?:fundamental|fund)\s+([a-z0-9]+)|([a-z0-9]+)\s+(?:fundamental|fund))$/i);
+    if (mFund) return dispatchAction(chatId, 'fundamental', (mFund[1] || mFund[2]).toUpperCase());
+    const mBuySell = normRaw.match(/^(?:should\s+i\s+(?:buy|sell)|can\s+i\s+buy|buy\s+or\s+sell|chief|verdict)\s+([a-z0-9]+)\??$/i);
+    if (mBuySell) return dispatchAction(chatId, 'chief', mBuySell[1].toUpperCase());
 
     if (/^[^\w/]*(winning\s*trade|best\s*stock|backtest\s*pick|find\s*trade|winner)$/i.test(normRaw)) {
       return dispatchAction(chatId, 'winner', '');
