@@ -35,6 +35,7 @@ const BOT_COMMANDS = [
   { command: 'naasax',      description: 'Naasa X 3.0 AI Radar or Chat (/naasax NABIL or ask anything)' },
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
+  { command: 'cancan',      description: 'Naasa CAN CAN Supply/Demand + Compression Scanner (/cancan NABIL)' },
   { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
   { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report (Auto-sent after sync)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
@@ -1452,7 +1453,122 @@ function createTelegramBotService(deps = {}) {
         return;
       }
 
-      if (action === 'canslim' || action === 'cancan') {
+      if (action === 'cancan') {
+        const symQuery = String(param || '').trim();
+        const qs = symQuery ? `?sym=${encodeURIComponent(symQuery)}` : '?limit=10';
+        const d = await localJson(`/api/scanner/cancan${qs}`, {}, 45000);
+        if (!d || !d.ok) {
+          await sendMessage(chatId, `❌ ${esc(d?.error || 'Naasa CAN CAN scanner unavailable')}`);
+          return;
+        }
+        const bull = d.bullish || [];
+        const bear = d.bearish || [];
+        if (!bull.length && !bear.length) {
+          const scope = d.sym ? `for <b>${esc(d.sym)}</b>` : `across top ${d.scannedCount || 30} liquid NEPSE stocks`;
+          await sendMessage(chatId, `💃 <b>Naasa Workshop CAN CAN Scanner (${esc(d.sessionDate)})</b>\nNo active Fresh Demand / Supply + Compression CAN CAN setup detected ${scope} right now.\n<i>Try another ticker like <code>/cancan NABIL</code> or run <code>/canslim</code>.</i>`);
+          return;
+        }
+        const topPick = bull[0] || bear[0];
+        // Render 90D Candlestick Chart PNG with Demand/Supply Zone + Stop + Target
+        try {
+          const cdlRes = await localJson(`/api/chart/candles?symbol=${encodeURIComponent(topPick.sym)}`, {}, 15000);
+          if (cdlRes && cdlRes.ok && Array.isArray(cdlRes.candles) && cdlRes.candles.length > 10) {
+            const all = cdlRes.candles.map(x => ({
+              date: String(x.time || x.date || ''),
+              o: Number(x.open ?? x.o ?? 0),
+              h: Number(x.high ?? x.h ?? 0),
+              l: Number(x.low ?? x.l ?? 0),
+              c: Number(x.close ?? x.c ?? 0),
+              v: Number(x.volume ?? x.v ?? 0)
+            })).filter(x => x.c > 0);
+            const sl = all.slice(-90);
+            const isBull = topPick.type === 'BULLISH_CANCAN';
+            const zoneProx = isBull ? topPick.demandZone.proximal : topPick.supplyZone.proximal;
+            const zoneDist = isBull ? topPick.demandZone.distal : topPick.supplyZone.distal;
+            const extraLevels = isBull
+              ? [zoneProx, zoneDist, topPick.resistanceBroken, topPick.tradePlan.targetSupply, topPick.tradePlan.stopLoss]
+              : [zoneProx, zoneDist, topPick.demandBroken];
+            const pVals = [...sl.map(c => c.l), ...sl.map(c => c.h), ...extraLevels].filter(v => v > 0);
+            const pMin = Math.min(...pVals), pMax = Math.max(...pVals), span = Math.max(1, pMax - pMin);
+            const maxV = Math.max(1, ...sl.map(c => c.v));
+            const colors = sl.map(c => (c.c >= c.o ? '#22c55e' : '#ef4444'));
+            const volColors = sl.map(c => (c.c >= c.o ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)'));
+            const tick = Math.max(0.35, span * 0.004);
+            const datasets = [
+              { type: 'bar', label: 'High-Low', data: sl.map(c => [c.l, c.h]), yAxisID: 'y', backgroundColor: colors, barThickness: 2, grouped: false, order: 2 },
+              { type: 'bar', label: 'Candles', data: sl.map(c => { const lo = Math.min(c.o, c.c), hi = Math.max(c.o, c.c); return [lo, hi === lo ? lo + tick : hi]; }), yAxisID: 'y', backgroundColor: colors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 1 },
+              { type: 'bar', label: 'Volume', data: sl.map(c => c.v), yAxisID: 'yVol', backgroundColor: volColors, barPercentage: 0.76, categoryPercentage: 0.86, grouped: false, order: 5 }
+            ];
+            if (isBull) {
+              datasets.push(
+                { type: 'line', label: `Demand Proximal ${zoneProx}`, data: sl.map(() => zoneProx), yAxisID: 'y', borderColor: '#22c55e', borderWidth: 1.8, borderDash: [6, 3], pointRadius: 0, order: 0 },
+                { type: 'line', label: `Stop (Distal) ${topPick.tradePlan.stopLoss}`, data: sl.map(() => topPick.tradePlan.stopLoss), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.8, borderDash: [3, 3], pointRadius: 0, order: 0 },
+                { type: 'line', label: `Broken Supply ${topPick.resistanceBroken}`, data: sl.map(() => topPick.resistanceBroken), yAxisID: 'y', borderColor: '#f59e0b', borderWidth: 1.4, borderDash: [4, 4], pointRadius: 0, order: 0 },
+                { type: 'line', label: `Target Supply ${topPick.tradePlan.targetSupply}`, data: sl.map(() => topPick.tradePlan.targetSupply), yAxisID: 'y', borderColor: '#a855f7', borderWidth: 1.8, borderDash: [5, 3], pointRadius: 0, order: 0 }
+              );
+            } else {
+              datasets.push(
+                { type: 'line', label: `Supply Proximal ${zoneProx}`, data: sl.map(() => zoneProx), yAxisID: 'y', borderColor: '#ef4444', borderWidth: 1.8, borderDash: [6, 3], pointRadius: 0, order: 0 },
+                { type: 'line', label: `Supply Distal ${zoneDist}`, data: sl.map(() => zoneDist), yAxisID: 'y', borderColor: '#f97316', borderWidth: 1.6, borderDash: [3, 3], pointRadius: 0, order: 0 },
+                { type: 'line', label: `Broken Demand ${topPick.demandBroken}`, data: sl.map(() => topPick.demandBroken), yAxisID: 'y', borderColor: '#38bdf8', borderWidth: 1.4, borderDash: [4, 4], pointRadius: 0, order: 0 }
+              );
+            }
+            const chartCfg = {
+              type: 'bar',
+              data: { labels: sl.map(c => c.date.slice(5)), datasets },
+              options: {
+                layout: { padding: { top: 8, right: 12, bottom: 8, left: 8 } },
+                plugins: {
+                  title: { display: true, text: `NAASA CAN CAN: ${topPick.sym} (${topPick.score}/100) | LTP Rs ${topPick.ltp} (${topPick.bias})`, color: '#f8fafc', font: { size: 15, weight: 'bold' } },
+                  legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+                },
+                scales: {
+                  x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+                  y: { position: 'right', min: r2(Math.max(0, pMin - span * 0.28)), max: r2(pMax + span * 0.08), ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                  yVol: { position: 'left', display: false, min: 0, max: Math.round(maxV * 4.5), grid: { display: false } }
+                }
+              }
+            };
+            const png = await renderQuickChartPng(chartCfg, 960, 540, '3');
+            const cap = isBull
+              ? `💃 <b>#1 Bullish CAN CAN — ${esc(topPick.sym)}</b> (${topPick.score}/100)\nDemand Zone: <b>Rs ${topPick.demandZone.distal}–${topPick.demandZone.proximal}</b> • Stop <b>Rs ${topPick.tradePlan.stopLoss}</b> • Target <b>Rs ${topPick.tradePlan.targetSupply}</b> (R:R <b>${topPick.tradePlan.riskReward}x</b>)`
+              : `🔴 <b>Bearish CAN CAN Supply — ${esc(topPick.sym)}</b> (${topPick.score}/100)\nSupply Zone: <b>Rs ${topPick.supplyZone.proximal}–${topPick.supplyZone.distal}</b> • Rejection / Sell Risk`;
+            await sendPhoto(chatId, png, `cancan_${topPick.sym}.png`, cap);
+          }
+        } catch (imgErr) {}
+
+        const bullLines = bull.slice(0, 5).map((x, i) =>
+          `${i + 1}. 🟢 <b>${esc(x.sym)}</b> (<b>${x.score}/100</b>) — Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) | Flow ${x.brokerFlowPct >= 0 ? '+' : ''}${x.brokerFlowPct}%\n` +
+          `   • Demand Zone: <b>Rs ${x.demandZone.distal}–${x.demandZone.proximal}</b> | Broke Supply Rs ${x.resistanceBroken}\n` +
+          `   • Departure: <b>+${x.departure.gainPct}%</b> (${x.departure.bars}D) → Arrival: ${x.arrival.bars}D ${x.arrival.isCompressed ? '✅ Compressed (CP)' : 'Retrace'}${x.arrival.volCompressed ? ' + Vol Dry-Up' : ''}\n` +
+          `   • Plan: Entry <b>Rs ${x.tradePlan.entryPrice}</b> • SL <b>Rs ${x.tradePlan.stopLoss}</b> • Target <b>Rs ${x.tradePlan.targetSupply}</b> (R:R <b>${x.tradePlan.riskReward}x</b>)`
+        ).join('\n\n');
+
+        const bearLines = bear.slice(0, 4).map((x, i) =>
+          `${i + 1}. 🔴 <b>${esc(x.sym)}</b> (<b>${x.score}/100</b>) — Rs ${x.ltp} | Supply Zone <b>Rs ${x.supplyZone.proximal}–${x.supplyZone.distal}</b> (Broke Demand Rs ${x.demandBroken})`
+        ).join('\n');
+
+        const top3 = [...bull, ...bear].slice(0, 3).map(x => x.sym);
+        await sendMessage(chatId, [
+          `💃 <b>NAASA WORKSHOP CAN CAN SCANNER (${esc(d.sessionDate)})</b>`,
+          `📊 <i>${esc(d.dataSourcesUsed || 'Supply/Demand + Strong Departure + Compressed Arrival (FTB)')}</i>`,
+          `Scanned <b>${d.scannedCount}</b> stocks • 🟢 <b>${d.bullishCount}</b> Bullish Demand • 🔴 <b>${d.bearishCount}</b> Bearish Supply`,
+          bullLines ? `\n<b>🟢 BULLISH CAN CAN (Fresh Demand — BUY):</b>\n${bullLines}` : '',
+          bearLines ? `\n<b>🔴 BEARISH CAN CAN (Supply Zone — SELL / AVOID):</b>\n${bearLines}` : '',
+          `\n<i>Check any stock directly: <code>/cancan NABIL</code></i>`
+        ].filter(Boolean).join('\n'), {
+          reply_markup: {
+            inline_keyboard: [
+              top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
+              top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })),
+              [{ text: '🚨 CAN SLIM', callback_data: 'canslim:' }, { text: '🕯️ VSA Scan', callback_data: 'vsa:' }]
+            ]
+          }
+        });
+        return;
+      }
+
+      if (action === 'canslim') {
         const d = await localJson('/api/scanner/canslim?limit=10', {}, 15000);
         if (!d || !d.ok) {
           await sendMessage(chatId, `❌ ${esc(d?.error || 'CAN SLIM scanner unavailable')}`);
@@ -2065,7 +2181,10 @@ function createTelegramBotService(deps = {}) {
     if (/^[^\w/]*(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(normRaw)) {
       return dispatchAction(chatId, 'heatmap', normRaw.replace(/^[^\w/]*(heat\s*map|heatmap)/i, '').trim());
     }
-    if (/^[^\w/]*(can\s*slim|canslim|can\s*can|pocket\s*pivot)$/i.test(normRaw)) {
+    if (/^[^\w/]*(can\s*can|cancan)(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
+      return dispatchAction(chatId, 'cancan', normRaw.replace(/^[^\w/]*(can\s*can|cancan)/i, '').trim());
+    }
+    if (/^[^\w/]*(can\s*slim|canslim|pocket\s*pivot)$/i.test(normRaw)) {
       return dispatchAction(chatId, 'canslim', '');
     }
     if (/^[^\w/]*vsa(\s+[A-Za-z0-9]+)?$/i.test(normRaw)) {
@@ -2212,10 +2331,11 @@ function createTelegramBotService(deps = {}) {
     if (!cfg.token || !targets.length) {
       return { ok: false, error: 'Configure Bot Token and send /start to your bot first.' };
     }
-    const [mkt, sr, cs] = await Promise.all([
+    const [mkt, sr, cs, cc] = await Promise.all([
       buildMarketSummaryPayload(),
       localJson('/api/market/sector-rotation').catch(() => null),
-      localJson('/api/scanner/canslim?limit=5').catch(() => null)
+      localJson('/api/scanner/canslim?limit=5').catch(() => null),
+      localJson('/api/scanner/cancan?limit=4', {}, 35000).catch(() => null)
     ]);
     let secBlock = '';
     if (sr && sr.ok && Array.isArray(sr.sectors)) {
@@ -2234,6 +2354,11 @@ function createTelegramBotService(deps = {}) {
       csBlock = `\n\n🚨 <b>CAN SLIM Alerts Detected (${cs.count}):</b>\n` +
         cs.signals.slice(0, 4).map(x => `• ⚡ <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%) | Vol ${x.rvol}x | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`).join('\n');
     }
+    let ccBlock = '';
+    if (cc && cc.ok && Array.isArray(cc.bullish) && cc.bullish.length) {
+      ccBlock = `\n\n💃 <b>Naasa CAN CAN Demand Alerts (${cc.bullishCount}):</b>\n` +
+        cc.bullish.slice(0, 3).map(x => `• 🟢 <b>${esc(x.sym)}</b> Rs ${x.ltp} | Demand Rs ${x.demandZone.distal}–${x.demandZone.proximal} | SL Rs ${x.tradePlan.stopLoss} → Target Rs ${x.tradePlan.targetSupply} (R:R ${x.tradePlan.riskReward}x)`).join('\n');
+    }
 
     const sendToAll = async (text, extra) => {
       for (const cid of targets) {
@@ -2241,7 +2366,7 @@ function createTelegramBotService(deps = {}) {
       }
     };
 
-    await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
+    await sendToAll(`🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}${ccBlock}`, mkt.extra);
     // Automatically send the Daily "Which Stock to BUY & Why / Which Stock to SELL & Why" Brief!
     try {
       const brief = await buildDailyBuySellWhyPayload();
