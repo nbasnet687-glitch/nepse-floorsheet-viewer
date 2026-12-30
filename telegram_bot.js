@@ -33,6 +33,7 @@ const BOT_COMMANDS = [
   { command: 'xchat',       description: 'Toggle interactive Naasa X AI Chat Mode in Telegram' },
   { command: 'canslim',     description: 'CAN SLIM Pocket Pivot Scanner + Chart PNG' },
   { command: 'vsa',         description: 'Volume Spread Analysis (VSA) Scanner + Chart (/vsa or /vsa NABIL)' },
+  { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report (Auto-sent after sync)' },
   { command: 'holding',     description: 'ShareHub Broker Holding: 1D/7D/15D/30D/1M/3M/6M/1Y or custom date' },
   { command: 'broker',      description: 'Broker Portfolio by # (/broker 58 1m or custom date)' },
   { command: 'fundamental', description: 'Full Fundamental Analysis + Buffett + Simons (/fundamental NABIL)' },
@@ -342,11 +343,56 @@ function createTelegramBotService(deps = {}) {
       { text: '🕯️ VSA', callback_data: 'vsa:' }
     ]);
     inline_keyboard.push([
+      { text: '🏦 Top 10 Brokers', callback_data: 'top10:' },
       { text: '🏦 Holding NABIL', callback_data: 'holding:NABIL' },
       { text: '🔄 Update Data', callback_data: 'update:' }
     ]);
 
     return { text, extra: { reply_markup: { inline_keyboard } } };
+  }
+
+  async function buildTop10BrokersPayload(dateParam = '') {
+    const qs = /^\d{4}-\d{2}-\d{2}$/.test(String(dateParam || '').trim()) ? `?date=${encodeURIComponent(dateParam.trim())}` : '';
+    const d = await localJson(`/api/broker/top10${qs}`, {}, 20000);
+    if (!d || !d.ok || !Array.isArray(d.top10) || !d.top10.length) {
+      return { ok: false, text: `❌ ${esc(d?.error || 'Top 10 Brokers report unavailable')}`, extra: {} };
+    }
+
+    const fmtPicks = (arr) => (arr || []).slice(0, 3).map(x => `<code>${esc(x.sym)}</code>(${x.amtCr}Cr)`).join(', ') || '-';
+    const rows = d.top10.map((b, idx) => {
+      const netEm = b.netCr >= 0 ? '🟢' : '🔴';
+      const shortName = String(b.brokerName || '').replace(/\s*(Pvt\.?|Private|Ltd\.?|Limited|Securities|Co\.?|Company|Stock|Brokerage|House|Nepal)\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 18) || `Broker #${b.brokerNo}`;
+      return [
+        `<b>${idx + 1}. #${esc(b.brokerNo)} ${esc(shortName)}</b> — Turn <b>${b.totalTurnoverCr}Cr</b> | ${netEm} Net <b>${b.netCr >= 0 ? '+' : ''}${b.netCr}Cr</b>`,
+        `   🟢 Buy (${b.buyCr}Cr): ${fmtPicks(b.topBuys)}`,
+        `   🔴 Sell (${b.sellCr}Cr): ${fmtPicks(b.topSells)}`
+      ].join('\n');
+    }).join('\n\n');
+
+    const top3 = d.top10.slice(0, 3);
+    const kb = {
+      reply_markup: {
+        inline_keyboard: [
+          top3.map(b => ({ text: `🏦 Broker #${b.brokerNo}`, callback_data: `broker:${b.brokerNo}` })),
+          [
+            { text: '🔄 Refresh Top 10', callback_data: 'top10:' },
+            { text: '🗺️ Heatmap', callback_data: 'heatmap:' },
+            { text: '🧭 Sectors', callback_data: 'sector:' }
+          ]
+        ]
+      }
+    };
+
+    const text = [
+      `🏦 <b>TOP 10 BROKERS — BUY &amp; SELL REPORT</b>`,
+      `📅 Session: <b>${esc(d.sessionDate)}</b> (${d.totalBrokers} active brokers)`,
+      ``,
+      rows,
+      ``,
+      `<i>Tap any broker below for their 30-day portfolio, or send <code>/broker 58</code></i>`
+    ].join('\n');
+
+    return { ok: true, text, extra: kb, sessionDate: d.sessionDate };
   }
 
   async function dispatchAction(chatId, action, param = '') {
@@ -784,6 +830,12 @@ function createTelegramBotService(deps = {}) {
           await sendPhoto(chatId, png, `nepse_sector_rotation_${sr.sessionDate}.png`, photoCaption);
         } catch (imgErr) {}
         await sendMessage(chatId, detailReport, sectorKb);
+        return;
+      }
+
+      if (action === 'top10' || action === 'topbrokers') {
+        const rep = await buildTop10BrokersPayload(param);
+        await sendMessage(chatId, rep.text, rep.extra);
         return;
       }
 
@@ -1765,6 +1817,10 @@ function createTelegramBotService(deps = {}) {
     const mapped = btnMap[normRaw];
     if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
 
+    if (/^[^\w/]*(top\s*10(\s*brokers?)?|top\s*brokers?)(\s+\d{4}-\d{2}-\d{2})?$/i.test(normRaw)) {
+      const mDate = normRaw.match(/\d{4}-\d{2}-\d{2}/);
+      return dispatchAction(chatId, 'top10', mDate ? mDate[0] : '');
+    }
     if (/^[^\w/]*(heat\s*map|heatmap)(\s+[A-Za-z\s]+)?$/i.test(normRaw)) {
       return dispatchAction(chatId, 'heatmap', normRaw.replace(/^[^\w/]*(heat\s*map|heatmap)/i, '').trim());
     }
@@ -1918,6 +1974,13 @@ function createTelegramBotService(deps = {}) {
         cs.signals.slice(0, 4).map(x => `• ⚡ <b>${esc(x.sym)}</b> Rs ${x.ltp} (+${x.pct}%) | Vol ${x.rvol}x | SL Rs ${x.stopLoss} → T1 Rs ${x.target1}`).join('\n');
     }
     await sendMessage(cfg.chatId, `🔔 <b>Daily Market &amp; Sector Update (${esc(reason)})</b>\n\n${mkt.text}${secBlock}${csBlock}`, mkt.extra);
+    // Automatically follow up with the Top 10 Brokers Daily Buy & Sell Report!
+    try {
+      const top10Rep = await buildTop10BrokersPayload();
+      if (top10Rep.ok) {
+        await sendMessage(cfg.chatId, `🔔 <b>Auto Post-Floorsheet Report (${esc(reason)})</b>\n\n${top10Rep.text}`, top10Rep.extra);
+      }
+    } catch (e) {}
     state.lastPushAt = new Date().toISOString();
     return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
   }

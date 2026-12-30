@@ -4060,6 +4060,106 @@ app.get('/api/market/sector-stocks', async (req, res) => {
   }
 });
 
+// ─── API: Top 10 Brokers Daily Buy & Sell Report ─────────────────────────────
+app.get('/api/broker/top10', (req, res) => {
+  try {
+    const allDates = getSyncedDatesList();
+    if (!allDates.length) {
+      return res.status(404).json({ ok: false, error: 'No synced floorsheet sessions available.' });
+    }
+    const reqDate = String(req.query.date || '').trim();
+    const targetDate = (reqDate && allDates.includes(reqDate)) ? reqDate : allDates[allDates.length - 1];
+    const loaded = floorsheetSync.loadDay(targetDate, false);
+    const stocks = loaded?.dayData?.stocks || [];
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+    const byBroker = {};
+    const ensureBroker = (no, name) => {
+      if (!byBroker[no]) {
+        byBroker[no] = {
+          brokerNo: no,
+          brokerName: name,
+          buyAmt: 0,
+          sellAmt: 0,
+          buyQty: 0,
+          sellQty: 0,
+          boughtStocks: {},
+          soldStocks: {}
+        };
+      }
+      return byBroker[no];
+    };
+
+    for (const s of stocks) {
+      const sym = String(s.sym || '').toUpperCase().trim();
+      if (!sym) continue;
+      for (const [k, v] of Object.entries(s.B || {})) {
+        const p = parseBrokerKey(k);
+        const qty = Array.isArray(v) ? Number(v[0] || 0) : 0;
+        const amt = Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+        const b = ensureBroker(p.no, p.name);
+        b.buyQty += qty;
+        b.buyAmt += amt;
+        if (!b.boughtStocks[sym]) b.boughtStocks[sym] = { sym, qty: 0, amt: 0 };
+        b.boughtStocks[sym].qty += qty;
+        b.boughtStocks[sym].amt += amt;
+      }
+      for (const [k, v] of Object.entries(s.S || {})) {
+        const p = parseBrokerKey(k);
+        const qty = Array.isArray(v) ? Number(v[0] || 0) : 0;
+        const amt = Array.isArray(v) ? Number(v[1] || 0) : Number(v || 0);
+        const b = ensureBroker(p.no, p.name);
+        b.sellQty += qty;
+        b.sellAmt += amt;
+        if (!b.soldStocks[sym]) b.soldStocks[sym] = { sym, qty: 0, amt: 0 };
+        b.soldStocks[sym].qty += qty;
+        b.soldStocks[sym].amt += amt;
+      }
+    }
+
+    const all = Object.values(byBroker).map(b => {
+      const totalAmt = b.buyAmt + b.sellAmt;
+      const netAmt = b.buyAmt - b.sellAmt;
+      const topBuys = Object.values(b.boughtStocks)
+        .sort((a, c) => c.amt - a.amt)
+        .slice(0, 3)
+        .map(x => ({ sym: x.sym, qty: Math.round(x.qty), amtCr: r2(x.amt / 1e7), avgPx: x.qty > 0 ? r2(x.amt / x.qty) : 0 }));
+      const topSells = Object.values(b.soldStocks)
+        .sort((a, c) => c.amt - a.amt)
+        .slice(0, 3)
+        .map(x => ({ sym: x.sym, qty: Math.round(x.qty), amtCr: r2(x.amt / 1e7), avgPx: x.qty > 0 ? r2(x.amt / x.qty) : 0 }));
+
+      return {
+        brokerNo: b.brokerNo,
+        brokerName: b.brokerName,
+        buyCr: r2(b.buyAmt / 1e7),
+        sellCr: r2(b.sellAmt / 1e7),
+        totalTurnoverCr: r2(totalAmt / 1e7),
+        netCr: r2(netAmt / 1e7),
+        buyQty: Math.round(b.buyQty),
+        sellQty: Math.round(b.sellQty),
+        topBuys,
+        topSells
+      };
+    });
+
+    const top10 = [...all].sort((a, b) => b.totalTurnoverCr - a.totalTurnoverCr).slice(0, 10);
+    const topNetBuyers = [...all].sort((a, b) => b.netCr - a.netCr).slice(0, 5);
+    const topNetSellers = [...all].sort((a, b) => a.netCr - b.netCr).slice(0, 5);
+
+    res.json({
+      ok: true,
+      sessionDate: targetDate,
+      totalBrokers: all.length,
+      top10,
+      topNetBuyers,
+      topNetSellers
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ─── API: ShareHub-Style Multi-Day Broker Holding Analysis (By Stock or Broker #) ─
 function parseBrokerKey(rawKey) {
   const str = String(rawKey || '').trim();
