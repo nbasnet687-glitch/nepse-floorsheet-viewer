@@ -1981,6 +1981,39 @@ function createTelegramBotService(deps = {}) {
         await sendMessage(cfg.chatId, `🔔 <b>Auto Post-Floorsheet Report (${esc(reason)})</b>\n\n${top10Rep.text}`, top10Rep.extra);
       }
     } catch (e) {}
+    // Automatically follow up with MCP Quantitative Stock Scanner Picks (Top Buy & Sell Watch)!
+    try {
+      const sc = await localJson('/api/agent/scanner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'all', limit: 6, ai: '0' })
+      }, 25000);
+      const buyList = (sc?.scanData?.topBuy || []).slice(0, 6);
+      const sellList = (sc?.scanData?.topSell || []).slice(0, 4);
+      if (buyList.length || sellList.length) {
+        const buysTxt = buyList.map((x, i) =>
+          `${i + 1}. 🟢 <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) • Z=${x.zScore}σ • Flow <b>${x.top3BrokerNetFlowPct >= 0 ? '+' : ''}${x.top3BrokerNetFlowPct}%</b> • ${esc(x.signal || 'BUY')}`
+        ).join('\n');
+        const sellsTxt = sellList.map((x, i) =>
+          `${i + 1}. 🔴 <b>${esc(x.sym)}</b> Rs ${x.ltp} (${x.pct >= 0 ? '+' : ''}${x.pct}%) • Z=${x.zScore}σ • ${esc(x.signal || 'SELL WATCH')}`
+        ).join('\n');
+        const top3 = buyList.slice(0, 3);
+        const mcpKb = [];
+        if (top3.length) {
+          mcpKb.push(top3.map(x => ({ text: `📊 Chart ${x.sym}`, callback_data: `chart:${x.sym}` })));
+          mcpKb.push(top3.map(x => ({ text: `🏛️ Fund ${x.sym}`, callback_data: `fundamental:${x.sym}` })));
+          mcpKb.push(top3.map(x => ({ text: `🏦 Hold ${x.sym}`, callback_data: `holding:${x.sym}` })));
+        }
+        await sendMessage(cfg.chatId, [
+          `🎯 <b>AUTO MCP QUANTITATIVE PICKS (${esc(sc.sessionDate || '')})</b>`,
+          ``,
+          `<b>🟢 Top MCP Buy / Accumulation Picks:</b>`,
+          buysTxt || 'No buy picks.',
+          sellsTxt ? `\n<b>🔴 Overextended / Sell Watch:</b>\n${sellsTxt}` : '',
+          `\n<i>Tap any top MCP pick below for Candlestick Chart, Fundamentals, or Broker Holding:</i>`
+        ].filter(Boolean).join('\n'), mcpKb.length ? { reply_markup: { inline_keyboard: mcpKb } } : {});
+      }
+    } catch (e) {}
     state.lastPushAt = new Date().toISOString();
     return { ok: true, pushedAt: state.lastPushAt, chatId: cfg.chatId };
   }
