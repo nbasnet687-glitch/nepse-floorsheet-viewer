@@ -18,31 +18,27 @@ const DEFAULT_CONFIG_FILE = path.join(__dirname, 'uploads', 'sync', 'telegram_bo
 
 const MAIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '🎯 Buy / Sell Today' }, { text: '📚 All Strategies' }, { text: '💃 CAN CAN' }],
-    [{ text: '🏆 Best Trade' }, { text: '🗺️ Heatmap' }, { text: '📊 Market' }],
-    [{ text: '🧭 Sectors' }, { text: '🏦 Top 10 Brokers' }, { text: '🤖 Ask AI' }]
+    [{ text: "🎯 Today's Picks" }, { text: '📚 Strategies' }],
+    [{ text: '📊 Market & Map' }, { text: '🏦 Brokers & Flow' }],
+    [{ text: '🔍 Check Stock' }, { text: '🤖 Ask AI' }]
   ],
   resize_keyboard: true,
   is_persistent: true
 };
 
 const BOT_COMMANDS = [
-  { command: 'start',       description: 'Open easy button menu & enable daily 3:15 PM alerts' },
-  { command: 'daily',       description: 'Today\'s Market Brief: Which Stock to BUY & SELL' },
-  { command: 'strategies',  description: 'All 9 Naasa PDF Strategies (/strategies or /strategies NABIL)' },
-  { command: 'cancan',      description: 'CAN CAN Supply/Demand + Chart (/cancan or /cancan NABIL)' },
-  { command: 'wyckoff',     description: 'Wyckoff Spring/SOS/Upthrust + 9 Buying Tests (/wyckoff NABIL)' },
-  { command: 'stage',       description: 'Weinstein Stage Analysis 30W MA (/stage NABIL)' },
-  { command: 'oneil',       description: "O'Neil Cup-with-Handle / Base Breakouts (/oneil NABIL)" },
-  { command: 'winner',      description: 'Backtest AI: #1 Winning Strategy & Stock to Trade' },
-  { command: 'chief',       description: 'Buy or Sell Verdict on any stock (/chief NABIL)' },
-  { command: 'heatmap',     description: 'Visual Market Heatmap PNG (/heatmap or /heatmap hydro)' },
-  { command: 'chart',       description: 'Candlestick Chart + Entry/Exit (/chart NABIL)' },
-  { command: 'holding',     description: 'Broker Holding 1D–1Y (/holding NABIL)' },
-  { command: 'fundamental', description: 'Fundamental + Buffett + Simons (/fundamental NABIL)' },
-  { command: 'sector',      description: 'Sector Rotation: Leading, Improving & Lagging' },
-  { command: 'top10',       description: 'Top 10 Brokers Daily Buy & Sell Report' },
-  { command: 'ai',          description: 'Ask AI anything about NEPSE (/ai best hydro stock)' }
+  { command: 'start',       description: '🏠 Open organized Main Menu & daily alerts' },
+  { command: 'daily',       description: "🟢 Today's Buy & Sell Action Brief" },
+  { command: 'strategies',  description: '📚 All 13 Strategies Hub (Naasa + Books)' },
+  { command: 'cancan',      description: '💃 CAN CAN Demand/Supply + Chart' },
+  { command: 'winner',      description: '🏆 #1 Backtest Winning Trade' },
+  { command: 'market',      description: '📊 Market Summary & Breadth' },
+  { command: 'heatmap',     description: '🗺️ Visual Market Heatmap PNG' },
+  { command: 'sector',      description: '🧭 Sector Rotation (Lead / Improve / Lag)' },
+  { command: 'top10',       description: '🏦 Top 10 Brokers Buy & Sell Report' },
+  { command: 'chart',       description: '📈 Candlestick Chart (/chart NABIL)' },
+  { command: 'holding',     description: '🔍 Broker Holding 1D–1Y (/holding NABIL)' },
+  { command: 'ai',          description: '🤖 Ask AI anything (/ai best hydro stock)' }
 ];
 
 function createTelegramBotService(deps = {}) {
@@ -234,16 +230,205 @@ function createTelegramBotService(deps = {}) {
         inline_keyboard: [
           [
             { text: `📊 Chart ${s}`, callback_data: `chart:${s}` },
-            { text: `📚 Strategies ${s}`, callback_data: `strategies:${s}` },
+            { text: `📚 13 Strats`, callback_data: `strategies:${s}` },
             { text: `💃 CAN CAN`, callback_data: `cancan:${s}` }
           ],
           [
             { text: `👔 Buy/Sell ${s}`, callback_data: `chief:${s}` },
             { text: `🏦 Holding ${s}`, callback_data: `holding:${s}` },
             { text: `🏛️ Fund ${s}`, callback_data: `fundamental:${s}` }
+          ],
+          [
+            { text: `🕯️ Candle ${s}`, callback_data: `candle:${s}` },
+            { text: `📰 News ${s}`, callback_data: `news:${s}` },
+            { text: `🏠 Menu`, callback_data: `menu:home` }
           ]
         ]
       }
+    };
+  }
+
+  async function sendOrEditHub(chatId, messageId, text, inlineKeyboard) {
+    const target = String(chatId || loadConfig().chatId || '').trim();
+    if (!target) throw new Error('No Telegram chat_id configured. Send /start to your bot first.');
+    const markup = { inline_keyboard: inlineKeyboard };
+    if (messageId) {
+      try {
+        await tgApi('editMessageText', {
+          chat_id: target,
+          message_id: messageId,
+          text: String(text || ''),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: markup
+        });
+        return true;
+      } catch (e) {
+        if (/message is not modified/i.test(String(e?.message || ''))) return true;
+      }
+    }
+    return sendMessage(target, text, { reply_markup: markup });
+  }
+
+  function buildHubPayload(hubName = 'home') {
+    const hub = String(hubName || 'home').toLowerCase().trim();
+    if (hub === 'picks') {
+      return {
+        text: [
+          `🎯 <b>Today's Picks &amp; Watchlist</b>`,
+          `High-conviction daily Buy/Sell ideas, backtest winners &amp; quant scans:`
+        ].join('\n'),
+        inline_keyboard: [
+          [
+            { text: '🟢 Buy & Sell Today', callback_data: 'daily:' },
+            { text: '🏆 #1 Backtest Winner', callback_data: 'winner:' }
+          ],
+          [
+            { text: '🎯 Quant MCP Scanner', callback_data: 'scan:' },
+            { text: '⭐ My Watchlist', callback_data: 'watchlist:' }
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
+        ]
+      };
+    }
+    if (hub === 'strategies') {
+      return {
+        text: [
+          `📚 <b>13 Pro Strategies Hub (Naasa + Books)</b>`,
+          `Grouped by trading style. Tap any strategy — or type <code>/strategies NABIL</code>:`
+        ].join('\n'),
+        inline_keyboard: [
+          [
+            { text: '⚡ All 13 Confluence', callback_data: 'strategies:all' },
+            { text: '💃 CAN CAN', callback_data: 'cancan:' }
+          ],
+          [
+            { text: '🚩 FLZ', callback_data: 'strategies:flz' },
+            { text: '🔁 FTR', callback_data: 'strategies:ftr' },
+            { text: '🛡️ CAPS', callback_data: 'strategies:caps' },
+            { text: '🧱 Order Block', callback_data: 'strategies:ob' }
+          ],
+          [
+            { text: '📐 Weinstein', callback_data: 'strategies:stage' },
+            { text: "🏆 O'Neil", callback_data: 'strategies:oneil' },
+            { text: '🧪 Wyckoff', callback_data: 'strategies:wspring' },
+            { text: '✅ 9 Tests', callback_data: 'strategies:wtests' }
+          ],
+          [
+            { text: '🕯️ VSA E/R', callback_data: 'strategies:vsa_er' },
+            { text: '📊 VCP', callback_data: 'strategies:pattern' },
+            { text: '📈 RS Leader', callback_data: 'strategies:rs' },
+            { text: '🔥 Candles', callback_data: 'strategies:candle' }
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
+        ]
+      };
+    }
+    if (hub === 'market') {
+      return {
+        text: [
+          `📊 <b>Market, Heatmap &amp; Sectors</b>`,
+          `Live NEPSE breadth, visual heatmap, sector rotation &amp; data sync:`
+        ].join('\n'),
+        inline_keyboard: [
+          [
+            { text: '📊 Market Summary', callback_data: 'market:' },
+            { text: '🗺️ Visual Heatmap', callback_data: 'heatmap:' }
+          ],
+          [
+            { text: '🧭 Sector Rotation', callback_data: 'sector:' },
+            { text: '📡 Live NEPSE', callback_data: 'live:' }
+          ],
+          [
+            { text: '🔄 Sync Latest Data', callback_data: 'update:' },
+            { text: '🖥️ System Status', callback_data: 'status:' }
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
+        ]
+      };
+    }
+    if (hub === 'brokers') {
+      return {
+        text: [
+          `🏦 <b>Brokers &amp; Smart Money Flow</b>`,
+          `Track Top 10 daily brokers &amp; ShareHub-style holding (1D–1Y).`,
+          `<i>Tip: Type <code>holding NABIL</code> or <code>broker 58 1m</code></i>`
+        ].join('\n'),
+        inline_keyboard: [
+          [{ text: '🏆 Top 10 Brokers Today', callback_data: 'top10:' }],
+          [
+            { text: '🏦 Holding NABIL', callback_data: 'holding:NABIL' },
+            { text: '🏦 Holding SHIVM', callback_data: 'holding:SHIVM' }
+          ],
+          [
+            { text: '👔 Broker #58', callback_data: 'broker:58' },
+            { text: '👔 Broker #49', callback_data: 'broker:49' },
+            { text: '👔 Broker #42', callback_data: 'broker:42' }
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
+        ]
+      };
+    }
+    if (hub === 'stock') {
+      const cfg = loadConfig();
+      const syms = (Array.isArray(cfg.watchlist) && cfg.watchlist.length ? cfg.watchlist : ['NABIL', 'CIT', 'SHIVM', 'HDL', 'NICA', 'HRL']).slice(0, 6);
+      const row1 = syms.slice(0, 3).map(s => ({ text: `📈 ${String(s).toUpperCase()}`, callback_data: `stock:${String(s).toUpperCase()}` }));
+      const row2 = syms.slice(3, 6).map(s => ({ text: `📈 ${String(s).toUpperCase()}`, callback_data: `stock:${String(s).toUpperCase()}` }));
+      const kb = [];
+      if (row1.length) kb.push(row1);
+      if (row2.length) kb.push(row2);
+      kb.push([
+        { text: '⭐ My Watchlist', callback_data: 'watchlist:' },
+        { text: '🏠 Main Menu', callback_data: 'menu:home' }
+      ]);
+      return {
+        text: [
+          `🔍 <b>Check Any NEPSE Stock</b>`,
+          `Just type any ticker (e.g. <code>NABIL</code>, <code>SAHAS</code>, <code>NICA</code>) for instant price, chart, 13 strategies &amp; Buy/Sell verdict — or tap a quick ticker:`
+        ].join('\n'),
+        inline_keyboard: kb
+      };
+    }
+    if (hub === 'ai') {
+      return {
+        text: [
+          `🤖 <b>Ask NEPSE AI Assistant</b>`,
+          `Start interactive Naasa X 3.0 AI chat or tap a 1-click question:`
+        ].join('\n'),
+        inline_keyboard: [
+          [{ text: '⚡ Start Interactive AI Chat', callback_data: 'xchat:' }],
+          [
+            { text: '💡 Best Buy Today?', callback_data: 'xask:Which NEPSE stock is the best buy today and why?' },
+            { text: '🌊 Top Hydro Stock?', callback_data: 'xask:Which hydropower stock looks strongest right now?' }
+          ],
+          [
+            { text: '🧹 Clear AI Memory', callback_data: 'xreset:' },
+            { text: '🏠 Main Menu', callback_data: 'menu:home' }
+          ]
+        ]
+      };
+    }
+    return {
+      text: [
+        `🏠 <b>NEPSE Pro Trading Menu</b>`,
+        `🔔 Daily 3:15 PM Auto-Alerts: <b>ON</b>`,
+        ``,
+        `Choose a category below — or just type any stock symbol (<code>NABIL</code>) or sector (<code>hydro</code>):`
+      ].join('\n'),
+      inline_keyboard: [
+        [
+          { text: "🎯 Today's Picks", callback_data: 'menu:picks' },
+          { text: '📚 13 Strategies', callback_data: 'menu:strategies' }
+        ],
+        [
+          { text: '📊 Market & Map', callback_data: 'menu:market' },
+          { text: '🏦 Brokers & Flow', callback_data: 'menu:brokers' }
+        ],
+        [
+          { text: '🔍 Check Stock', callback_data: 'menu:stock' },
+          { text: '🤖 Ask AI', callback_data: 'menu:ai' }
+        ]
+      ]
     };
   }
 
@@ -338,6 +523,7 @@ function createTelegramBotService(deps = {}) {
       { text: '🏦 Holding NABIL', callback_data: 'holding:NABIL' },
       { text: '🔄 Update Data', callback_data: 'update:' }
     ]);
+    inline_keyboard.push([{ text: '🏠 Main Menu', callback_data: 'menu:home' }]);
 
     return { text, extra: { reply_markup: { inline_keyboard } } };
   }
@@ -369,7 +555,8 @@ function createTelegramBotService(deps = {}) {
             { text: '🔄 Refresh Top 10', callback_data: 'top10:' },
             { text: '🗺️ Heatmap', callback_data: 'heatmap:' },
             { text: '🧭 Sectors', callback_data: 'sector:' }
-          ]
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
         ]
       }
     };
@@ -464,31 +651,37 @@ function createTelegramBotService(deps = {}) {
             { text: '🏆 Full Backtest', callback_data: 'winner:' },
             { text: '🏦 Top 10 Brokers', callback_data: 'top10:' },
             { text: '🗺️ Heatmap', callback_data: 'heatmap:' }
-          ]
+          ],
+          [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
         ]
       }
     };
     return { ok: true, date: dateStr, text, extra };
   }
 
-  async function dispatchAction(chatId, action, param = '') {
+  async function dispatchAction(chatId, action, param = '', messageId = null) {
     state.lastCommandAt = new Date().toISOString();
     state.commandsHandled++;
     const cfg = loadConfig();
     if (!cfg.chatId) saveConfig({ chatId });
 
     try {
+      if (action === 'menu') {
+        const hub = buildHubPayload(param || 'home');
+        await sendOrEditHub(chatId, messageId, hub.text, hub.inline_keyboard);
+        return;
+      }
+
       if (action === 'start' || action === 'help') {
-        saveConfig({ chatId });
-        await sendMessage(chatId, [
-          `🤖 <b>NEPSE AI Trading Assistant Ready!</b>`,
-          `🔔 Auto-updates enabled at <b>3:15 PM NST</b> (Sun–Thu)`,
-          ``,
-          `<b>3 Easy Ways to Use Me (No Commands Needed!):</b>`,
-          `1️⃣ <b>Tap any button below</b> — Today's Buy/Sell, All 9 Strategies, CAN CAN, Heatmap, Sectors &amp; Top 10 Brokers.`,
-          `2️⃣ <b>Type any stock symbol</b> (e.g. <code>NABIL</code>, <code>SHEL</code>, <code>SAHAS</code>) → instant price, broker flow &amp; 1-tap Chart / Buy-Sell buttons.`,
-          `3️⃣ <b>Talk normally</b> — e.g. <i>"should I buy SAHAS"</i>, <i>"chart NABIL"</i>, <i>"holding SHIVM"</i>, or <i>"best hydro stock"</i>.`
-        ].join('\n'), { reply_markup: MAIN_REPLY_KEYBOARD });
+        registerChatId(chatId);
+        state.naasaXChatUsers.delete(chatId);
+        await sendMessage(
+          chatId,
+          `✨ <b>NEPSE Pro Menu Updated</b> — tap any of the 6 buttons below or choose a hub:`,
+          { reply_markup: MAIN_REPLY_KEYBOARD }
+        );
+        const home = buildHubPayload('home');
+        await sendOrEditHub(chatId, null, home.text, home.inline_keyboard);
         return;
       }
 
@@ -731,7 +924,7 @@ function createTelegramBotService(deps = {}) {
               [
                 { text: `🧮 Plan ${sym}`, callback_data: `plan:${sym}` },
                 { text: `🕯️ Candle ${sym}`, callback_data: `candle:${sym}` },
-                { text: `🧭 Sectors`, callback_data: `sector:` }
+                { text: `🏠 Menu`, callback_data: `menu:home` }
               ]
             ]
           }
@@ -773,7 +966,10 @@ function createTelegramBotService(deps = {}) {
           kb.push(top3.map(sym => ({ text: `🏛️ Fund ${sym}`, callback_data: `fundamental:${sym}` })));
           kb.push(top3.map(sym => ({ text: `📊 Chart ${sym}`, callback_data: `chart:${sym}` })));
         }
-        kb.push([{ text: '🧭 All Sector Rotation', callback_data: 'sector:' }]);
+        kb.push([
+          { text: '🧭 All Sector Rotation', callback_data: 'sector:' },
+          { text: '🏠 Main Menu', callback_data: 'menu:home' }
+        ]);
 
         await sendMessage(chatId, [
           `${phaseIcon} <b>${esc(s.sector)} — Sector Stocks &amp; Rotation</b>`,
@@ -1359,7 +1555,8 @@ function createTelegramBotService(deps = {}) {
               [
                 { text: '🧹 Clear X AI Memory', callback_data: 'xreset:' },
                 { text: '🚪 Exit X AI Mode', callback_data: 'xchat:off' }
-              ]
+              ],
+              [{ text: '🏠 Main Menu', callback_data: 'menu:home' }]
             ]
           }
         });
@@ -1461,7 +1658,9 @@ function createTelegramBotService(deps = {}) {
         const bull = d.bullish || [];
         const bear = d.bearish || [];
         if (!bull.length && !bear.length) {
-          await sendMessage(chatId, `📚 <b>All 9 Naasa PDF Strategies (${esc(d.sessionDate)})</b>\nNo active setups triggered for filter <b>${esc(symQuery || stratFilter.toUpperCase())}</b> right now.`);
+          await sendMessage(chatId, `📚 <b>All 13 Strategies (Naasa + Books) (${esc(d.sessionDate)})</b>\nNo active setups triggered for filter <b>${esc(symQuery || stratFilter.toUpperCase())}</b> right now.`, {
+            reply_markup: { inline_keyboard: [[{ text: '📚 Strategies Hub', callback_data: 'menu:strategies' }, { text: '🏠 Main Menu', callback_data: 'menu:home' }]] }
+          });
           return;
         }
         const topPick = bull[0] || bear[0];
@@ -1544,7 +1743,8 @@ function createTelegramBotService(deps = {}) {
               top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
               [{ text: '💃 CAN CAN', callback_data: 'cancan:' }, { text: '🚩 FLZ', callback_data: 'strategies:flz' }, { text: '🔁 FTR', callback_data: 'strategies:ftr' }],
               [{ text: '🧱 Order Block', callback_data: 'strategies:ob' }, { text: '📐 VCP', callback_data: 'strategies:pattern' }, { text: '📈 RS Leader', callback_data: 'strategies:rs' }],
-              [{ text: '📐 Weinstein Stage', callback_data: 'strategies:stage' }, { text: "🏆 O'Neil Base", callback_data: 'strategies:oneil' }, { text: '🧪 Wyckoff', callback_data: 'strategies:wspring' }, { text: '✅ 9 Tests', callback_data: 'strategies:wtests' }]
+              [{ text: '📐 Weinstein Stage', callback_data: 'strategies:stage' }, { text: "🏆 O'Neil Base", callback_data: 'strategies:oneil' }, { text: '🧪 Wyckoff', callback_data: 'strategies:wspring' }, { text: '✅ 9 Tests', callback_data: 'strategies:wtests' }],
+              [{ text: '📚 Strategies Hub', callback_data: 'menu:strategies' }, { text: '🏠 Main Menu', callback_data: 'menu:home' }]
             ]
           }
         });
@@ -1659,7 +1859,7 @@ function createTelegramBotService(deps = {}) {
             inline_keyboard: [
               top3.map(s => ({ text: `📊 Chart ${s}`, callback_data: `chart:${s}` })),
               top3.map(s => ({ text: `🏦 Hold ${s}`, callback_data: `holding:${s}` })),
-              [{ text: '🚨 CAN SLIM', callback_data: 'canslim:' }, { text: '🕯️ VSA Scan', callback_data: 'vsa:' }]
+              [{ text: '🚨 CAN SLIM', callback_data: 'canslim:' }, { text: '🕯️ VSA Scan', callback_data: 'vsa:' }, { text: '🏠 Menu', callback_data: 'menu:home' }]
             ]
           }
         });
@@ -2245,9 +2445,13 @@ function createTelegramBotService(deps = {}) {
     // Map Reply Keyboard tap buttons cleanly to actions (strip Unicode \uFE0F variation selectors so iOS/Android/Desktop all match!)
     const stripVs = (s) => String(s || '').replace(/\uFE0F/g, '').toLowerCase().trim();
     const btnMap = {
+      "🎯 today's picks": ['menu', 'picks'],
       '🎯 buy / sell today': ['daily', ''],
-      '📚 all strategies': ['strategies', ''],
-      '📚 strategies': ['strategies', ''],
+      '📚 all strategies': ['menu', 'strategies'],
+      '📚 strategies': ['menu', 'strategies'],
+      '📊 market & map': ['menu', 'market'],
+      '🏦 brokers & flow': ['menu', 'brokers'],
+      '🔍 check stock': ['menu', 'stock'],
       '💃 can can': ['cancan', ''],
       '🏆 best trade': ['winner', ''],
       '🏆 winning trade': ['winner', ''],
@@ -2255,7 +2459,7 @@ function createTelegramBotService(deps = {}) {
       '📊 market': ['market', ''],
       '🧭 sectors': ['sector', ''],
       '🏦 top 10 brokers': ['top10', ''],
-      '🤖 ask ai': ['xchat', ''],
+      '🤖 ask ai': ['menu', 'ai'],
       '⚡ ask x ai': ['xchat', ''],
       '🚨 can slim': ['canslim', ''],
       '🕯 vsa': ['strategies', 'vsa_er'],
@@ -2274,7 +2478,12 @@ function createTelegramBotService(deps = {}) {
     };
     const normRaw = stripVs(raw);
     const mapped = btnMap[normRaw];
-    if (mapped) return dispatchAction(chatId, mapped[0], mapped[1]);
+    if (mapped) {
+      if (mapped[0] !== 'xchat' && !(mapped[0] === 'menu' && mapped[1] === 'ai')) {
+        state.naasaXChatUsers.delete(chatId);
+      }
+      return dispatchAction(chatId, mapped[0], mapped[1]);
+    }
 
     // Natural plain-English shortcuts so the user never has to remember "/" commands!
     if (/^(hi|hello|hey|menu|start|help|home)$/i.test(normRaw)) {
@@ -2355,13 +2564,14 @@ function createTelegramBotService(deps = {}) {
 
   async function handleCallbackQuery(cb) {
     const chatId = String(cb.message?.chat?.id || cb.from?.id || '');
+    const messageId = cb.message?.message_id || null;
     const data = String(cb.data || '');
     try { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }, '', 5000); } catch (e) {}
     if (!chatId || !data) return;
     const colon = data.indexOf(':');
     const action = colon >= 0 ? data.slice(0, colon) : data;
     const param  = colon >= 0 ? data.slice(colon + 1) : '';
-    return dispatchAction(chatId, action, param);
+    return dispatchAction(chatId, action, param, messageId);
   }
 
   async function pollLoop() {
@@ -2481,7 +2691,7 @@ function createTelegramBotService(deps = {}) {
       const sells = (ns.bearish || []).slice(0, 2);
       const lines = [];
       if (buys.length) {
-        lines.push(`\n\n📚 <b>Naasa 9-Strategy Confluence BUY Alerts (${ns.bullishCount}):</b>`);
+        lines.push(`\n\n📚 <b>13-Strategy Confluence BUY Alerts (${ns.bullishCount}):</b>`);
         buys.forEach(x => {
           const tp = x.tradePlan || {};
           lines.push(`• 🟢 <b>${esc(x.sym)}</b> (${x.masterScore}/100, ${x.confluenceCount}x) Rs ${x.ltp} | ${esc(x.primaryStrategy)}${tp.stopLoss ? ` • SL Rs ${tp.stopLoss}` : ''}${tp.target ? ` → T Rs ${tp.target}` : ''}`);
